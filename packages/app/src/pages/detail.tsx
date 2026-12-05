@@ -1,10 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { SiteError, authorNames, seriesSnapshot, type ComicSummary } from '@yohaku/site';
 import type { SourcedChapter } from '@yohaku/source';
-import { getSource } from '@yohaku/source';
 import { api, useApp } from '../lib/store';
-import { activeSource } from '../lib/active';
-import { coverFor } from '../lib/source';
+import { coverFor, routeSource, SourceGoneError } from '../lib/source';
 import { goBack, navigate } from '../lib/router';
 import { useAsync } from '../lib/useAsync';
 import { dropCache, readCache } from '../lib/staleCache';
@@ -42,7 +40,7 @@ export function DetailPage({ id, src }: { id: string; src?: string }) {
   const user = useAccount();
   /* The id only means something inside its source. Without `src` the page is
      the default source, which is every link that existed before sources. */
-  const origin = (src ? getSource(src) : undefined) ?? activeSource();
+  const origin = routeSource(src);
   const [expanded, setExpanded] = useState(false);
   /** Optimistic favourite state; `null` means "not touched yet, trust `/album`". */
   const [favOverride, setFavOverride] = useState<boolean | null>(null);
@@ -126,17 +124,25 @@ export function DetailPage({ id, src }: { id: string; src?: string }) {
   }
 
   if (album.error || !album.data) {
+    /* A source that has been removed answers nothing, and the honest page says
+       so instead of "打不开这本漫画": the chapters this device downloaded are
+       still readable from the shelf, only the online half is gone. */
+    const gone = album.error instanceof SourceGoneError;
     return (
       <>
         <div className="topbar">
           <button className="iconbtn" onClick={() => goBack({ name: 'home' })} aria-label="返回">
             <Icon name="back" size={22} />
           </button>
-          <div className="topbar__title">详情</div>
+          <div className="topbar__title">{gone ? '图源已移除' : '详情'}</div>
         </div>
         <StateView
-          title="打不开这本漫画"
-          detail={album.error?.message}
+          title={gone ? '这个图源已被移除' : '打不开这本漫画'}
+          detail={
+            gone
+              ? '已下载的章节仍然可以在书架里离线阅读。要重新在线阅读，请把同一个图源重新导入（id 相同即可接上原来的记录）。'
+              : album.error?.message
+          }
           actionLabel="重试"
           onAction={album.reload}
         />

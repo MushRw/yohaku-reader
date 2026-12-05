@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ComicSummary } from '@yohaku/site';
 import { api, useApp } from '../lib/store';
-import { coverFor } from '../lib/source';
+import { coverFor, sourceInstalled } from '../lib/source';
 import { usePagedList } from '../lib/usePagedList';
 import { useSentinel } from '../lib/useSentinel';
 import {
@@ -727,6 +727,8 @@ interface DownloadGroup {
   /** Whether `title` is a real name or the id placeholder. */
   named: boolean;
   chapters: OfflineChapter[];
+  /** The library every chapter in the group came from. */
+  source: string;
   bytes: number;
   /** Newest chapter in the group — the group's position in the list. */
   at: number;
@@ -769,6 +771,7 @@ function groupChapters(chapters: OfflineChapter[]): DownloadGroup[] {
         key,
         title: chapter.seriesId ? `作品 ${chapter.seriesId}` : '未记录作品',
         named: false,
+        source: chapter.source,
         chapters: [],
         bytes: 0,
         at: 0,
@@ -889,6 +892,8 @@ function Downloads() {
                   <span className="dgroup__meta">
                     {group.chapters.length} 章 · {formatBytes(group.bytes)}
                     {liveCount > 0 ? ` · ${liveCount} 个下载中` : ''}
+                    {/* Readable, but nothing more can be fetched from it. */}
+                    {sourceInstalled(group.source) ? '' : ' · 图源已移除'}
                   </span>
                 </button>
                 {/* A paused download keeps its pages, so "remove the whole

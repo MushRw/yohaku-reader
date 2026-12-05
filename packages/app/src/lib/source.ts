@@ -10,7 +10,7 @@
  */
 
 import type { ComicSummary } from '@yohaku/site';
-import { getSource, type Source } from '@yohaku/source';
+import { getSource, type Source, type SourceCaps } from '@yohaku/source';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from './store';
 import { activeSource } from './active';
@@ -19,6 +19,90 @@ export function sourceFor(item?: unknown): Source {
   const raw = item && typeof item === 'object' ? (item as { source?: unknown }).source : undefined;
   const id = typeof raw === 'string' ? raw : '';
   return (id ? getSource(id) : undefined) ?? activeSource();
+}
+
+/**
+ * A source a record points at that is no longer installed.
+ *
+ * Removing a `.ysrc` or an OPDS library does not delete what it already
+ * downloaded: the bytes are on this device and they do not need the source to
+ * be readable. But the record still names its source, and falling back to
+ * whichever source is active would open a *different* book that happens to
+ * share the id.
+ *
+ * So a route whose `src` is not registered resolves to this: a stand-in that
+ * carries the same id, so the local store and the progress keys still line up,
+ * and refuses everything that would need the network. Reading a downloaded
+ * chapter works; an online one fails with a message that says why.
+ */
+export class SourceGoneError extends Error {
+  constructor(readonly sourceId: string) {
+    super(`图源「${sourceId}」已移除`);
+    this.name = 'SourceGoneError';
+  }
+}
+
+const GONE_CAPS: SourceCaps = {
+  search: false,
+  latest: false,
+  popular: false,
+  categories: false,
+  weekly: false,
+  random: false,
+  promote: false,
+  hotTags: false,
+};
+
+/** Which stand-ins are stand-ins; the interface has no room for a flag. */
+const GONE = new WeakSet<Source>();
+const goneCache = new Map<string, Source>();
+
+function goneSource(id: string): Source {
+  const cached = goneCache.get(id);
+  if (cached) return cached;
+  const source: Source = {
+    id,
+    name: '已移除的图源',
+    kind: 'builtin',
+    caps: GONE_CAPS,
+    latest: async () => ({ items: [] }),
+    search: async () => ({ items: [] }),
+    popular: async () => ({ items: [] }),
+    album: async () => {
+      throw new SourceGoneError(id);
+    },
+    chapters: async () => {
+      throw new SourceGoneError(id);
+    },
+    pages: async () => {
+      throw new SourceGoneError(id);
+    },
+    cover: () => [],
+  };
+  GONE.add(source);
+  goneCache.set(id, source);
+  return source;
+}
+
+export function isSourceGone(source: Source): boolean {
+  return GONE.has(source);
+}
+
+/** Whether a source id still resolves to an installed source. */
+export function sourceInstalled(id: string): boolean {
+  return Boolean(getSource(id));
+}
+
+/**
+ * The source a route names, including one that has been removed.
+ *
+ * `undefined` means "no `src` in the hash", which is the active source — every
+ * link written before sources existed. A named id that is not registered is
+ * *not* treated the same way: that would silently open another library's book.
+ */
+export function routeSource(src?: string): Source {
+  if (!src) return activeSource();
+  return getSource(src) ?? goneSource(src);
 }
 
 /**
@@ -67,6 +151,10 @@ export function useCoverTick(key: string): number {
  * wrong CDN. The source owns its own image addressing.
  */
 export function coverFor(item: ComicSummary, slot?: number): string[] {
+  /* A record from a source that is gone must not borrow another library's
+     cover: it would be the cover of a different book with the same number. */
+  const named = (item as { source?: unknown }).source;
+  if (typeof named === 'string' && named && !getSource(named)) return [];
   return sourceFor(item).cover(item, slot);
 }
 

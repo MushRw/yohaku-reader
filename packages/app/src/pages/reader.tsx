@@ -25,16 +25,15 @@ import {
 } from 'react';
 import type { ComicSummary, ReadPayload } from '@yohaku/site';
 import type { SourcedChapter } from '@yohaku/source';
-import { getSource, type Source } from '@yohaku/source';
+import type { Source } from '@yohaku/source';
 import { needsDescramble, pageKeyFromPath, segmentCount } from '@yohaku/site';
 import { api, useApp } from '../lib/store';
-import { activeSource } from '../lib/active';
 import {
   progressKey as pageKeyOf,
   readPageProgress,
   writePageProgress,
 } from '../lib/keys';
-import { pageSources } from '../lib/source';
+import { isSourceGone, pageSources, routeSource, SourceGoneError } from '../lib/source';
 import { useAsync } from '../lib/useAsync';
 import { useInView } from '../lib/useInView';
 import { recordRecent } from '../lib/recent';
@@ -491,7 +490,7 @@ export function ReaderPage({ id, src }: { id: string; src?: string }) {
   /* Everything below — payload, chapter list, progress, cache keys — belongs to
      the source named in the route. A reader opened from a library must not ask
      the default source to decrypt the id it was given. */
-  const origin = (src ? getSource(src) : undefined) ?? activeSource();
+  const origin = routeSource(src);
   /* The screen timeout is 30 s by default, which is shorter than one page. */
   useKeepAwake();
 
@@ -652,7 +651,9 @@ export function ReaderPage({ id, src }: { id: string; src?: string }) {
     <ChapterSurface
       key={String(read.data.payload.id)}
       data={read.data.payload}
-      fetchable={read.data.fetchable}
+      /* A removed source cannot answer, so nothing here may reach for the
+         network: whatever is on disk is the whole chapter. */
+      fetchable={read.data.fetchable && !isSourceGone(origin)}
       series={series}
       reload={read.reload}
       firstScreen={firstScreen}
@@ -732,6 +733,9 @@ function ReaderGate({
  * downloaded" is a different problem from "the server rejected the request".
  */
 function describeLoadFailure(error: unknown): string {
+  if (error instanceof SourceGoneError) {
+    return '这一章所属的图源已被移除。已下载的章节在书架里还能照常打开；这一章没有下载到本机，要在线读需要重新导入同一个图源。';
+  }
   const message = String((error as Error)?.message ?? error);
   if (!navigator.onLine) {
     return '当前离线，且这一章没有下载到本机。连上网络后重试，或先下载再离线阅读。';
@@ -772,6 +776,10 @@ function ChapterSurface({
   const pages = data.images ?? [];
   const total = pages.length;
   const progressKey = pageKeyOf(origin.id, albumId);
+  /* The source this chapter came from is no longer installed: its bytes are
+     readable, but nothing can be fetched, so the download sheet offers only
+     what is already here. */
+  const gone = isSourceGone(origin);
 
   const scrollerRef = useRef<HTMLDivElement>(null);
   const pageRefs = useRef<Array<HTMLDivElement | null>>([]);
@@ -1893,10 +1901,14 @@ function ChapterSurface({
               ) : null}
             </div>
             <div className="dl__actions">
-              {downloadBusy && !caching ? (
+              {!gone && downloadBusy && !caching ? (
                 <button className="btn btn--block" onClick={() => cancelDownload(albumId, origin.id)}>
                   暂停下载
                 </button>
+              ) : gone ? (
+                <p className="dl__note">
+                  这个图源已被移除，只能阅读已经下载到本机的内容。要在线看，需要重新导入同一个图源。
+                </p>
               ) : downloadDone ? (
                 /* Everything is already on disk: resuming would skip every page
                    and change nothing, so the only useful action left is a
@@ -1938,7 +1950,7 @@ function ChapterSurface({
                 </button>
               )}
 
-              {series.length > 1 ? (
+              {!gone && series.length > 1 ? (
                 <button
                   className="btn btn--block"
                   disabled={downloadBusy}
