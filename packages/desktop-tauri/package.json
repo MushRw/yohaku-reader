@@ -1,0 +1,14 @@
+{
+  "name": "yohaku-tauri",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Yohaku desktop shell (Tauri / system WebView2)",
+  "scripts": {
+    "icon": "tauri icon app-icon.png",
+    "build": "tauri build",
+    "dev": "tauri dev"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.1.0"
+  }
+}

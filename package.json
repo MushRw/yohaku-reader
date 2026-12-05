@@ -1,0 +1,20 @@
+{
+  "name": "yohaku",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "workspaces": [
+    "packages/site-api",
+    "packages/source",
+    "packages/app"
+  ],
+  "scripts": {
+    "postinstall": "node packages/site-api/scripts/ensure-site.mjs",
+    "site:check": "node packages/site-api/scripts/ensure-site.mjs --check",
+    "build": "npm run build -w @yohaku/site && npm run build -w @yohaku/source && npm run build -w @yohaku/app",
+    "version:sync": "node scripts/sync-version.mjs",
+    "version:check": "node scripts/sync-version.mjs --check",
+    "dev": "npm run dev -w @yohaku/app",
+    "test": "node --test packages/site-api/test/*.test.mjs packages/source/test/*.test.mjs"
+  }
+}

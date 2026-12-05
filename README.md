@@ -1,0 +1,56 @@
+# Yohaku
+
+一个自带离线能力的漫画阅读器。名字取自「余白」——漫画分格之间的那片空白。
+
+Yohaku 不绑定任何一个站点。打开它的时候是空的，用哪个源由你决定：
+
+- **内置站点源**：项目最早支持的那个站点，随包提供，可以在设置里一键关掉。
+- **OPDS 书库**：指向你自己的 Komga / Kavita 之类的 OPDS 服务。
+- **脚本图源**：一个 `.ysrc` 文件，导入即用，在沙箱里跑。格式见 [SOURCE-FORMAT.md](SOURCE-FORMAT.md)。
+
+三种源在列表里是同一种东西：可切换、可停用、可删除。停用不等于注销——历史、追更和已下载的章节
+仍然认得它们来自哪里。
+
+## 离线
+
+读到哪留到哪。阅读过的章节会自动留一份在本机，用户主动下载的章节永久保留，缓存按容量上限淘汰。
+断网时书架照常打开，下载过的内容照常翻页。
+
+## 构建
+
+```bash
+npm install
+npm run build                    # @yohaku/site → @yohaku/source → @yohaku/app
+npx tsc --noEmit -p packages/app/tsconfig.json
+npm test
+```
+
+| 目标 | 产物 |
+|---|---|
+| Web | `packages/app/dist` |
+| Android | `packages/app/android`（Capacitor）+ `npx cap sync android` |
+| Windows / Linux | `packages/desktop-tauri`（Tauri 2） |
+
+`packages/desktop` 是更早的 Electron 外壳，Windows 上已由 Tauri 版本取代，保留只因为它的自检
+路径还有用。
+
+## 站点身份
+
+内置站点源依赖一份部署档案：主机、盐、客户端版本。它不是配置值，而是让请求看起来来自官方客户端
+的共享秘密，所以不进仓库：
+
+- `packages/site-api/src/site.example.ts` 是提交的占位；
+- `packages/site-api/src/site.ts` 由 `npm install` 从占位复制而来，填入真实值，且被 `.gitignore`
+  排除。
+
+`npm run site:check` 在占位档案上以非零码退出——发布构建不该带一个连不上任何服务器的身份。
+
+## 脚本源的沙箱
+
+`.ysrc` 里的 JavaScript 跑在 QuickJS（wasm）里，看不到 `window`、`fetch`、`localStorage`。它能用的
+只有宿主代为执行的 `yohaku.http`（受 manifest 的 `hosts` 白名单约束）、`yohaku.crypto`、`yohaku.now`、
+`yohaku.sleep` 和 `yohaku.log`。有 CPU 预算、挂钟超时和内存上限，超了就地放弃那台虚拟机。
+
+## 许可证
+
+私有项目，未附带许可证。

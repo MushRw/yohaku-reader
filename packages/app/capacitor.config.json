@@ -1,0 +1,18 @@
+{
+  "appId": "com.yohaku.reader",
+  "appName": "Yohaku",
+  "webDir": "dist",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0b0c10",
+    "scrollEnabled": true
+  },
+  "android": {
+    "backgroundColor": "#0b0c10"
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
+}

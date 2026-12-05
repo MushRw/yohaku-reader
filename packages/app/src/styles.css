@@ -1,0 +1,5194 @@
+/* ==========================================================================
+   Design tokens
+   ========================================================================== */
+
+:root {
+  color-scheme: dark;
+
+  /*
+   * One warm accent, used as a fill *and* as light. Everything else is a
+   * neutral with a faint blue undertone — that pairing is what keeps a
+   * near-black UI from reading as flat grey.
+   */
+  --accent: #ff6b45;
+  --accent-strong: #ff9170;
+  --accent-soft: rgba(255, 107, 69, 0.13);
+  --accent-line: rgba(255, 107, 69, 0.34);
+  --accent-grad: linear-gradient(135deg, #ff8d5e 0%, #ff5636 100%);
+  --accent-glow: 0 10px 28px -12px rgba(255, 86, 54, 0.75);
+
+  --bg: #08090d;
+  --bg-elev: #12141c;
+  --bg-elev-2: #191c26;
+  --bg-press: #232734;
+  --glass: rgba(8, 9, 13, 0.84);
+  --glass-elev: rgba(16, 18, 25, 0.86);
+
+  --text: #f3f4f6;
+  --text-dim: #a6abba;
+  --text-faint: #6d7280;
+
+  --line: rgba(255, 255, 255, 0.075);
+  --line-strong: rgba(255, 255, 255, 0.14);
+
+  --danger: #ff5470;
+  --ok: #34d399;
+  --warn: #e8b056;
+  --warn-bg: #2a2316;
+  --warn-line: #453a22;
+
+  --r-sm: 12px;
+  --r-md: 16px;
+  --r-lg: 22px;
+  --r-xl: 28px;
+
+  --pad: 16px;
+  /* One row height for every list in the app: settings rows, chapter rows,
+     shelf rows and the reader's chapter sheet all sit on this grid, so the
+     right-hand chevrons line up across screens. */
+  --row-h: 52px;
+  --nav-h: 62px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+
+  /* The reader's page column on desktop. Wide enough for a two-page spread to
+     stay readable, narrow enough that a single page never turns into a wall. */
+  --reader-col: 900px;
+
+  /* Depth is carried by two shadows plus a 1px inner highlight, the way a
+     physical card catches light on its top edge. */
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-2: 0 12px 26px -14px rgba(0, 0, 0, 0.85), 0 2px 6px rgba(0, 0, 0, 0.32);
+  --shadow-3: 0 26px 52px -24px rgba(0, 0, 0, 0.9);
+  --ring: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring: cubic-bezier(0.34, 1.32, 0.64, 1);
+  --dur-1: 0.16s;
+  --dur-2: 0.24s;
+  --dur-3: 0.34s;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+
+  --accent: #ee5a33;
+  --accent-strong: #cf451f;
+  --accent-soft: rgba(238, 90, 51, 0.11);
+  --accent-line: rgba(238, 90, 51, 0.3);
+  --accent-grad: linear-gradient(135deg, #ff7d55 0%, #ea4c25 100%);
+  --accent-glow: 0 10px 24px -12px rgba(234, 76, 37, 0.55);
+
+  --bg: #f5f5f8;
+  --bg-elev: #ffffff;
+  --bg-elev-2: #eef0f5;
+  --bg-press: #e4e7ee;
+  --glass: rgba(245, 245, 248, 0.86);
+  --glass-elev: rgba(255, 255, 255, 0.88);
+
+  --text: #14161c;
+  --text-dim: #565c6b;
+  --text-faint: #878d9b;
+
+  /* On a #f5f5f8 page a 7.5 % black hairline is essentially invisible on a
+     white card; 9 % keeps the card edge as a line rather than a suggestion. */
+  --line: rgba(16, 18, 26, 0.09);
+  --line-strong: rgba(16, 18, 26, 0.15);
+
+  --warn: #96661c;
+  --warn-bg: #fdf3d8;
+  --warn-line: #f0dfae;
+
+  /* The dark theme's mint is a 1.9:1 contrast against a white card, which is
+     fine as a filled dot (`.chapter__stored`) and unreadable as the 11px label
+     the chapter head now carries. Same hue, enough weight to read. */
+  --ok: #067a4f;
+
+  --shadow-1: 0 1px 2px rgba(20, 22, 30, 0.06);
+  --shadow-2: 0 12px 24px -16px rgba(20, 22, 30, 0.3), 0 2px 6px rgba(20, 22, 30, 0.05);
+  --shadow-3: 0 26px 46px -28px rgba(20, 22, 30, 0.38);
+  --ring: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+/* ==========================================================================
+   Reset
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg);
+  /* A faint ember wash behind the header. Static (body does not scroll), so
+     it costs nothing during a fling. */
+  background-image: radial-gradient(130% 76% at 50% -18%, rgba(255, 107, 69, 0.06), transparent 62%);
+  background-repeat: no-repeat;
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', 'PingFang SC',
+    'Microsoft YaHei', Roboto, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  letter-spacing: 0.005em;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+[data-theme='light'] body {
+  background-image: radial-gradient(130% 76% at 50% -18%, rgba(238, 90, 51, 0.07), transparent 60%);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* Keyboard users get a visible ring; pointer users never see it.
+   No border-radius here — it would reshape the focused element. */
+:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+/* ==========================================================================
+   Shell
+   ========================================================================== */
+
+/*
+ * Desktop window chrome.
+ *
+ * The Tauri window is frameless, so all of this is ours: a 32px caption above
+ * the app, and eight invisible strips standing in for the non-client resize
+ * border Windows no longer draws. Scoped to `.desktop-shell`, which `main.tsx`
+ * puts on <html> only inside the desktop shell — web and Android keep the
+ * system chrome and never load these rules.
+ */
+
+.desktop-shell {
+  /* Height of the caption strip. Everything that is `position: fixed` and
+     paints over the viewport has to start below it. */
+  --caption-h: 32px;
+}
+
+.desktop-shell #root {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The caption is a sibling of `.app`, so the app is no longer the whole
+   viewport — it takes what is left of the column. */
+.desktop-shell .app {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+
+/*
+ * The caption is in flow, so it is the lowest thing on the page as far as
+ * stacking goes: every `position: fixed` overlay would paint over the window
+ * buttons. `.reader` was handled from the start, but the reader's own chrome
+ * lives in siblings of it — the back bar and the sheets — and those stayed at
+ * `top: 0`, so the back button, the title and the sheet scrim sat on top of
+ * the caption.
+ */
+.desktop-shell .reader {
+  top: var(--caption-h);
+}
+
+.desktop-shell .reader__top {
+  top: var(--caption-h);
+}
+
+/* Sliding up by its own height used to be enough to clear the viewport. With
+   the bar pushed down by the caption it would stop 32px short, leaving the
+   buttons parked on top of the window controls. */
+.desktop-shell .reader__top--hidden {
+  transform: translateY(calc(-100% - var(--caption-h)));
+}
+
+.desktop-shell .sheet {
+  top: var(--caption-h);
+}
+
+.titlebar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: var(--caption-h, 32px);
+  padding-left: 12px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  /* Dragging the caption must not start a text selection. */
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.titlebar__mark {
+  display: inline-grid;
+  place-items: center;
+  color: var(--accent);
+}
+
+.titlebar__name {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-dim);
+}
+
+.titlebar__btns {
+  margin-left: auto;
+  display: flex;
+  height: 100%;
+}
+
+.titlebar__btn {
+  width: 46px;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--text-dim);
+  transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
+}
+
+@media (hover: hover) {
+  .titlebar__btn:hover {
+    background: var(--bg-elev-2);
+    color: var(--text);
+  }
+
+  /* The one colour Windows is strict about. */
+  .titlebar__btn--close:hover {
+    background: #c42b1c;
+    color: #fff;
+  }
+}
+
+.titlebar__btn--close:active {
+  background: #b32a1b;
+  color: #fff;
+}
+
+/*
+ * The reader paints itself black on purpose; a light caption above it would be
+ * a bright band in the one screen that is meant to vanish. `:has()` lets the
+ * caption react to the route without threading route state into the frame
+ * component — the reader is the only full-screen route that outlives the shell.
+ */
+.desktop-shell:has(.reader) .titlebar {
+  background: #000;
+  border-bottom-color: rgba(255, 255, 255, 0.07);
+}
+
+.desktop-shell:has(.reader) .titlebar__name {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.desktop-shell:has(.reader) .titlebar__btn {
+  color: rgba(255, 255, 255, 0.66);
+}
+
+@media (hover: hover) {
+  .desktop-shell:has(.reader) .titlebar__btn:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+  }
+}
+
+/* Invisible grab strips, 3px on the edges and 10px at the corners so the
+   diagonal cursors have somewhere to land. Above the reader's z-index so the
+   window can still be resized while a chapter is open. */
+.rz {
+  position: fixed;
+  z-index: 60;
+}
+
+.rz--n { top: 0; left: 10px; right: 10px; height: 3px; cursor: ns-resize; }
+.rz--s { bottom: 0; left: 10px; right: 10px; height: 3px; cursor: ns-resize; }
+.rz--w { top: 10px; bottom: 10px; left: 0; width: 3px; cursor: ew-resize; }
+.rz--e { top: 10px; bottom: 10px; right: 0; width: 3px; cursor: ew-resize; }
+.rz--nw { top: 0; left: 0; width: 10px; height: 10px; cursor: nwse-resize; }
+.rz--ne { top: 0; right: 0; width: 10px; height: 10px; cursor: nesw-resize; }
+.rz--sw { bottom: 0; left: 0; width: 10px; height: 10px; cursor: nesw-resize; }
+.rz--se { bottom: 0; right: 0; width: 10px; height: 10px; cursor: nwse-resize; }
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding-top: var(--safe-top);
+}
+
+.app__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: calc(var(--nav-h) + var(--safe-bottom) + 12px);
+  /* The scroll container, not the window, owns momentum. */
+  overscroll-behavior-y: contain;
+}
+
+.app__body--flush {
+  padding-bottom: 0;
+}
+
+/* Pull-to-refresh indicator.
+   Everything here reads `--pull` (0 → 1, written by the hook on `.app__body`)
+   and `data-pull` (off / pull / busy). No component state, so dragging does not
+   re-render the feed under the finger. */
+.pull {
+  position: fixed;
+  top: calc(var(--safe-top) + 4px);
+  left: 50%;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px 0 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--glass-elev);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 10px 26px -18px #000;
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, calc(-46px + var(--pull, 0) * 46px));
+}
+
+.app__body[data-pull='pull'] .pull {
+  opacity: calc(var(--pull, 0) * 1.6);
+}
+
+/* The arrow turns over between "keep pulling" and "release". */
+.app__body[data-pull='pull'] .pull svg {
+  transform: rotate(calc(var(--pull, 0) * 180deg));
+  transition: none;
+}
+
+/* Threshold reached: the wording changes with it, otherwise an upward arrow
+   next to "下拉刷新" reads as a contradiction. */
+.app__body[data-pull='ready'] .pull {
+  opacity: 1;
+}
+
+.app__body[data-pull='ready'] .pull svg {
+  transform: rotate(180deg);
+}
+
+.pull__ready {
+  display: none;
+}
+
+.app__body[data-pull='ready'] .pull__hint {
+  display: none;
+}
+
+.app__body[data-pull='ready'] .pull__ready {
+  display: inline;
+}
+
+.app__body[data-pull='busy'] .pull {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.pull__busy {
+  display: none;
+}
+
+/* "刷新中" instead of "下拉刷新" once the finger has let go. */
+.app__body[data-pull='busy'] .pull__hint {
+  display: none;
+}
+
+.app__body[data-pull='busy'] .pull__busy {
+  display: inline;
+}
+
+.app__body[data-pull='busy'] .pull svg {
+  animation: pull-spin 620ms linear infinite;
+}
+
+@keyframes pull-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Desktop: the pill is fixed to the viewport, so it would otherwise sit on top
+   of the window caption. No touch here, but the offset keeps it honest. */
+.desktop-shell .pull {
+  top: calc(var(--caption-h) + 6px);
+}
+
+/* Only on the way back: following the finger has to be immediate. */
+.app__body[data-pull='off'] .pull {
+  transition: opacity 180ms ease, transform 220ms var(--ease);
+}
+
+/* Route-level fade. Kept to opacity on purpose: a transform here would become
+   the containing block for the sticky header and every fixed child. */
+.page {
+  animation: page-in var(--dur-2) var(--ease) both;
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* A back navigation lands on a page that is already formed — cached data,
+   restored scroll offset. Fading it in from black says "loading" about content
+   that never left, and reads as a flicker on every return. */
+.page--instant {
+  animation: none;
+}
+
+/* Top bar ---------------------------------------------------------------- */
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px var(--pad) 10px;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  backdrop-filter: blur(20px) saturate(170%);
+  border-bottom: 1px solid var(--line);
+  transition:
+    background-color var(--dur-2) var(--ease),
+    border-color var(--dur-2) var(--ease),
+    box-shadow var(--dur-2) var(--ease);
+}
+
+/* Once a feed has scrolled under the bar it stops being a floating row of
+   icons and becomes a surface: denser backdrop, a stronger hairline, and a
+   shadow that anchors it to the top edge. Driven by a dataset flag written
+   from the scroll handler (see `AppView`), so the transition costs no renders. */
+.app[data-scrolled='true'] .topbar {
+  background: var(--glass-elev);
+  border-bottom-color: var(--line-strong);
+  box-shadow: 0 10px 24px -22px #000;
+}
+
+.topbar__title {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Wordmark --------------------------------------------------------------- */
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1;
+  min-width: 0;
+}
+
+.brand__mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 9px;
+  background: var(--accent-grad);
+  color: #fff;
+  box-shadow: var(--accent-glow), var(--ring);
+}
+
+.brand__name {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+  color: var(--text);
+}
+
+/* Gradient type is a bonus, never a requirement: old WebViews that cannot clip
+   a background to text would otherwise render transparent glyphs. */
+@supports (background-clip: text) or (-webkit-background-clip: text) {
+  .brand__name {
+    background: linear-gradient(180deg, var(--text) 20%, var(--accent-strong));
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+}
+
+.iconbtn {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  color: var(--text-dim);
+  transition:
+    background var(--dur-1) var(--ease),
+    color var(--dur-1) var(--ease),
+    transform var(--dur-1) var(--spring);
+  flex: none;
+}
+
+.iconbtn:active {
+  background: var(--bg-press);
+  color: var(--text);
+  transform: scale(0.92);
+}
+
+@media (hover: hover) {
+  .iconbtn:hover {
+    background: var(--bg-elev-2);
+    color: var(--text);
+  }
+}
+
+/* A favourited heart fills in and turns accent-coloured. A tinted pill behind
+   it was tried and dropped: 13% orange over the glass bar reads as a muddy
+   brown smudge rather than as a selected state. */
+.iconbtn[aria-pressed='true'] {
+  color: var(--accent);
+}
+
+.iconbtn[aria-pressed='true'] svg {
+  fill: currentColor;
+}
+
+/* The pop belongs to the tap, so it hangs off a keyed wrapper that is remounted
+   by the toggle — an already-favourited album should not bounce on page load. */
+.iconbtn__glyph {
+  display: grid;
+  place-items: center;
+}
+
+.iconbtn__glyph--pop svg {
+  animation: heart-pop 0.42s var(--spring);
+}
+
+@keyframes heart-pop {
+  0% {
+    transform: scale(1);
+  }
+  38% {
+    transform: scale(1.32);
+  }
+  70% {
+    transform: scale(0.94);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Search field ----------------------------------------------------------- */
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px var(--pad) 12px;
+  padding: 0 12px;
+  height: 44px;
+  border-radius: var(--r-md);
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  transition: border-color var(--dur-2) var(--ease), background var(--dur-2) var(--ease),
+    box-shadow var(--dur-2) var(--ease);
+}
+
+.search:focus-within {
+  border-color: var(--accent-line);
+  background: var(--bg-elev-2);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.search > svg {
+  color: var(--text-faint);
+  flex: none;
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  outline: none;
+  font-size: 15px;
+}
+
+.search input::placeholder {
+  color: var(--text-faint);
+}
+
+/* ==========================================================================
+   Segmented control
+   ========================================================================== */
+
+.segmented {
+  position: relative;
+  display: flex;
+  gap: 0;
+  padding: 4px;
+  margin: 0 var(--pad) 16px;
+  background: var(--bg-elev);
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  box-shadow: var(--ring), var(--shadow-1);
+  /* Contains the sliding pill's negative z-index so it lands above the
+     track's own background but under the labels. */
+  isolation: isolate;
+}
+
+/* One sliding pill instead of a per-button background swap: the eye follows
+   the movement and reads the two tabs as one control. */
+.segmented__pill {
+  position: absolute;
+  z-index: -1;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc((100% - 8px) / var(--n, 2));
+  border-radius: calc(var(--r-md) - 5px);
+  background: var(--accent-grad);
+  /* Softer than the button glow: a filled bar already reads as raised, and a
+     wide halo bled onto whatever section sits below the control. */
+  box-shadow: 0 4px 14px -8px rgba(255, 86, 54, 0.6), var(--ring);
+  transform: translateX(calc(var(--i, 0) * 100%));
+  transition: transform var(--dur-3) var(--spring);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.segmented button {
+  flex: 1;
+  position: relative;
+  height: 36px;
+  border-radius: calc(var(--r-md) - 5px);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-dim);
+  transition: color var(--dur-2) var(--ease);
+}
+
+.segmented button[aria-selected='true'] {
+  color: #fff;
+}
+
+/* A bounded number with two taps either side of it. Replaces the seven-way
+   segmented control that used to set the preload window: past six options the
+   labels no longer fit a phone, and the value read better as a number. */
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  /* The settings row is a stretched column; without this the pill runs the full
+     width and the two buttons end up 300 px apart. */
+  align-self: center;
+  flex: none;
+  height: 36px;
+  padding: 0 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--bg-elev-2);
+}
+
+.stepper__btn {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--text);
+  transition: background var(--dur-1) var(--ease), opacity var(--dur-1) var(--ease);
+}
+
+.stepper__btn:active:not(:disabled) {
+  background: var(--bg-elev);
+}
+
+.stepper__btn:disabled {
+  opacity: 0.28;
+}
+
+.stepper__value {
+  min-width: 44px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.stepper__value i {
+  margin-left: 2px;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 500;
+  color: var(--text-dim);
+}
+
+/* Search results: a compact sort control with the result count trailing it.
+   The shared `.segmented` is built for full-width tab bars (page margins,
+   equal thirds), so this scopes it down instead of adding a second variant of
+   the component. The pill sizes itself off the same --i/--n pair either way. */
+.sortbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 var(--pad) 12px;
+}
+
+.sortbar .segmented {
+  flex: 0 1 300px;
+  margin: 0;
+}
+
+.sortbar .segmented button {
+  height: 30px;
+  font-size: 13px;
+}
+
+.sortbar__count {
+  margin-left: auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Indeterminate rail shown while a list re-orders over itself. */
+.refresh-rail {
+  position: relative;
+  height: 2px;
+  margin: 0 var(--pad) 12px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.refresh-rail::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 34%;
+  border-radius: 2px;
+  background: var(--accent-grad);
+  animation: rail-slide 1.1s ease-in-out infinite;
+}
+
+@keyframes rail-slide {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(320%);
+  }
+}
+
+/* Rows that are about to be replaced: readable, visibly not final. */
+.grid--stale {
+  opacity: 0.5;
+  transition: opacity var(--dur-2) var(--ease);
+}
+
+/* Three labels plus a count do not fit on one phone line; the count is the
+   part that can go, the rows below already say how many were loaded. */
+/* Three labels plus a count do not fit on one phone line, but the count is
+   also where the search reports its own state — hiding it entirely left the
+   wait invisible on the platform where it matters most. It drops to a second,
+   small line instead. */
+@media (max-width: 470px) {
+  .sortbar {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .sortbar .segmented {
+    flex: 1 1 auto;
+  }
+
+  .sortbar__count {
+    flex: 0 0 100%;
+    margin-left: 2px;
+    font-size: 11px;
+  }
+
+  .sortbar__count:empty {
+    display: none;
+  }
+}
+
+/* Tab panels live for the whole session (see HomePage) and are hidden with the
+   `hidden` attribute. Coming back out of `display: none` restarts this
+   animation, which is exactly the crossfade a tab switch should have. */
+.feed {
+  animation: page-in var(--dur-2) var(--ease) both;
+}
+
+/* A feed with no switcher above it sat flush under the top bar; the segmented
+   control was the only thing providing that gap. */
+.feed--lead {
+  padding-top: 14px;
+}
+
+/* ==========================================================================
+   Featured banner
+   ========================================================================== */
+
+.featured {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  width: calc(100% - var(--pad) * 2);
+  margin: 2px var(--pad) 24px;
+  padding: 14px;
+  height: 168px;
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  /* Own stacking context, so the two backdrop layers can sit at z-index -1/-2
+     without falling behind the page. */
+  isolation: isolate;
+  text-align: left;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-2), var(--ring);
+  transition:
+    transform var(--dur-2) var(--spring),
+    box-shadow var(--dur-2) var(--ease);
+}
+
+/* Clip box for the backdrop. `clip-path` is the part that matters: it also
+   clips composited children (blur, mask), which `overflow: hidden` alone does
+   not always do. */
+.featured__media {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  border-radius: calc(var(--r-lg) - 1px);
+  clip-path: inset(0 round calc(var(--r-lg) - 1px));
+  pointer-events: none;
+}
+
+/* The album's own cover, blurred. No extra request: the sharp copy below is the
+   same URL and both come out of the HTTP cache. */
+.featured__bg {
+  position: absolute;
+  inset: -16%;
+  background-size: cover;
+  background-position: 50% 24%;
+  filter: blur(26px) saturate(155%);
+  opacity: 0.85;
+  transform: scale(1.04);
+  transition: transform 0.6s var(--ease);
+}
+
+/* Two gradients instead of one: the horizontal one buys contrast for the text,
+   the vertical one keeps the bottom edge from sitting flat on the page. */
+.featured__veil {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(100deg, rgba(6, 7, 11, 0.9) 0%, rgba(6, 7, 11, 0.58) 52%, rgba(6, 7, 11, 0.3) 100%),
+    linear-gradient(0deg, rgba(6, 7, 11, 0.55), transparent 60%);
+}
+
+.featured__cover {
+  display: block;
+  /*
+   * The card is `align-items: flex-end` so the copy ends at the progress rail.
+   * A fixed 92px thumbnail inherited that alignment and hung 1px off the bottom
+   * padding while leaving 16px of dead space above it — it read as "the cover
+   * slid down". Stretching it instead makes the artwork fill the card's inner
+   * height, and `aspect-ratio` derives the width from that height, so the cover
+   * is flush with the same 14px inset on every edge.
+   */
+  width: auto;
+  align-self: stretch;
+  aspect-ratio: 3 / 4;
+  flex: none;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: var(--bg-elev-2);
+  box-shadow: 0 14px 28px -14px rgba(0, 0, 0, 0.9), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.featured__body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  padding-bottom: 2px;
+}
+
+/* Displayed from 900px up, where the banner is wide enough for a poster
+   instead of a thumbnail. */
+.featured__poster {
+  display: none;
+}
+
+.featured__title {
+  font-size: 18px;
+  font-weight: 750;
+  line-height: 1.32;
+  letter-spacing: -0.3px;
+  color: #fff;
+  text-shadow: 0 1px 14px rgba(0, 0, 0, 0.5);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.featured__meta {
+  max-width: 100%;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.72);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A live dot plus "上次读到" is what separates this banner from a
+   recommendation: it reports a state on this device, not an editorial pick.
+   The copy sits on the darkened artwork, so its colours are fixed rather than
+   themed — the veil behind it is dark in both themes. */
+.featured__kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.featured__kicker::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px rgba(255, 107, 69, 0.18);
+}
+
+/* Pinned to the bottom edge instead of taking a line: the same information as
+   "27% through", without pushing the title into a third line on a phone. */
+.featured__progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.featured__progress i {
+  display: block;
+  height: 100%;
+  border-radius: 0 2px 2px 0;
+  background: var(--accent-grad);
+  box-shadow: 0 0 10px -1px var(--accent);
+}
+
+.featured__cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 3px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.featured:active {
+  transform: scale(0.99);
+}
+
+@media (hover: hover) {
+  .featured:hover {
+    box-shadow: var(--shadow-3), var(--ring);
+  }
+
+  .featured:hover .featured__bg {
+    transform: scale(1.1);
+  }
+}
+
+/* ==========================================================================
+   Section header
+   ========================================================================== */
+
+.section {
+  margin-bottom: 24px;
+}
+
+.section__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 var(--pad);
+  margin-bottom: 12px;
+}
+
+.section__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+}
+
+/* A short ember rule reads as a masthead without needing an icon per row. */
+.section__title::before {
+  content: '';
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--accent-grad);
+  box-shadow: 0 0 10px -2px var(--accent);
+}
+
+.section__more {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--text-faint);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  transition: color var(--dur-1) var(--ease);
+}
+
+.section__more svg {
+  transition: transform var(--dur-2) var(--ease);
+}
+
+@media (hover: hover) {
+  .section__more:hover {
+    color: var(--accent-strong);
+  }
+
+  .section__more:hover svg {
+    transform: translateX(2px);
+  }
+}
+
+/* ==========================================================================
+   Cards
+   ========================================================================== */
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 3), 1fr);
+  gap: 14px 10px;
+  padding: 0 var(--pad);
+}
+
+.grid--wide {
+  --cols: 2;
+  gap: 16px;
+}
+
+.rail {
+  display: flex;
+  gap: 10px;
+  padding: 0 var(--pad) 4px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  /* Without this the initial snap aligns the first card with the scrollport
+     edge — past the padding — so every rail sits flush against the screen and
+     the row looks like it bleeds off the left side. */
+  scroll-padding-inline: var(--pad);
+  scrollbar-width: none;
+}
+
+.rail > * {
+  scroll-snap-align: start;
+}
+
+/* Entrance stagger. Only the first screenful gets a delay — past that the
+   cards are below the fold anyway, and 80 delayed animations would just make
+   the page feel slower to settle. */
+.grid > *,
+.rail > * {
+  animation: card-in var(--dur-3) var(--ease) backwards;
+}
+
+.grid > *:nth-child(1),
+.rail > *:nth-child(1) {
+  animation-delay: 0.02s;
+}
+
+.grid > *:nth-child(2),
+.rail > *:nth-child(2) {
+  animation-delay: 0.045s;
+}
+
+.grid > *:nth-child(3),
+.rail > *:nth-child(3) {
+  animation-delay: 0.07s;
+}
+
+.grid > *:nth-child(4),
+.rail > *:nth-child(4) {
+  animation-delay: 0.095s;
+}
+
+.grid > *:nth-child(5),
+.rail > *:nth-child(5) {
+  animation-delay: 0.12s;
+}
+
+.grid > *:nth-child(6),
+.rail > *:nth-child(6) {
+  animation-delay: 0.145s;
+}
+
+.grid > *:nth-child(n + 7),
+.rail > *:nth-child(n + 7) {
+  animation-delay: 0.16s;
+}
+
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+}
+
+/* Rows are lists, not grids: they only need the fade and a small rise. */
+.list > *,
+.rows > * {
+  animation: card-in var(--dur-3) var(--ease) backwards;
+}
+
+.card {
+  display: block;
+  min-width: 0;
+  text-align: left;
+  width: 100%;
+  transition: transform var(--dur-2) var(--spring);
+}
+
+.rail .card {
+  width: 108px;
+  flex: none;
+}
+
+.card:active {
+  transform: scale(0.972);
+}
+
+.card__thumb {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  background: linear-gradient(165deg, var(--bg-elev-2), var(--bg-elev));
+  box-shadow: var(--shadow-2);
+  transition:
+    box-shadow var(--dur-2) var(--ease),
+    transform var(--dur-2) var(--spring);
+}
+
+/* Hairline ring plus a bottom scrim: the ring keeps a dark cover from bleeding
+   into a dark page, the scrim gives the page-count badge something to sit on. */
+.card__thumb::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 58%, rgba(0, 0, 0, 0.45) 100%);
+  pointer-events: none;
+}
+
+[data-theme='light'] .card__thumb::after {
+  box-shadow: inset 0 0 0 1px rgba(16, 18, 26, 0.06);
+}
+
+.card__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* Never hide the bitmap behind an animation: if decoding is slow the grid
+     should show a partially painted image, not an empty box. */
+  animation: img-in 0.26s var(--ease);
+  transition: transform 0.55s var(--ease);
+}
+
+@media (hover: hover) {
+  .card:hover .card__thumb {
+    transform: translateY(-4px);
+    box-shadow: var(--shadow-3);
+  }
+
+  .card:hover .card__img {
+    transform: scale(1.045);
+  }
+}
+
+@keyframes img-in {
+  from {
+    opacity: 0.4;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.img-fallback {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  background: var(--bg-elev-2);
+  color: var(--text-faint);
+}
+
+/* Progress carried over from the local history. Accent-filled: the page count
+   below is a property of the album, this one is a property of you. */
+.card__read {
+  position: absolute;
+  z-index: 2;
+  top: 6px;
+  left: 6px;
+  padding: 2px 7px;
+  border-radius: 7px;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.2px;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  background: rgba(255, 107, 69, 0.88);
+  box-shadow: 0 2px 10px -4px rgba(0, 0, 0, 0.85);
+}
+
+.card__badge {
+  position: absolute;
+  z-index: 1;
+  left: 6px;
+  bottom: 6px;
+  padding: 2px 7px;
+  border-radius: 7px;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.3px;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  background: rgba(8, 9, 13, 0.48);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
+.card__title {
+  margin-top: 7px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  font-weight: 600;
+  color: var(--text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.card__meta {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Wide horizontal card --------------------------------------------------- */
+
+.hcard {
+  display: flex;
+  gap: 12px;
+  padding: 10px;
+  border-radius: var(--r-md);
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  box-shadow: var(--ring);
+  width: 100%;
+  text-align: left;
+  align-items: center;
+  transition:
+    background var(--dur-1) var(--ease),
+    border-color var(--dur-1) var(--ease),
+    transform var(--dur-1) var(--spring);
+}
+
+.hcard:active {
+  transform: scale(0.985);
+  background: var(--bg-press);
+}
+
+@media (hover: hover) {
+  .hcard:hover {
+    background: var(--bg-elev-2);
+    border-color: var(--line-strong);
+  }
+
+  .hcard:hover > svg {
+    transform: translateX(2px);
+    color: var(--accent);
+  }
+}
+
+.hcard > svg {
+  color: var(--text-faint);
+  flex: none;
+  transition: transform var(--dur-2) var(--ease), color var(--dur-2) var(--ease);
+}
+
+.hcard__thumb {
+  width: 62px;
+  aspect-ratio: 3 / 4;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg-elev-2);
+  flex: none;
+  box-shadow: var(--shadow-1);
+}
+
+.hcard__body {
+  min-width: 0;
+  flex: 1;
+}
+
+.hcard__title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.hcard__meta {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-faint);
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ==========================================================================
+   Pinned id match (search)
+   ========================================================================== */
+
+/*
+ * The exact-id card is deliberately fenced off from the grid: an accent ring
+ * plus a labelled header is what tells the eye "this one is not a search hit".
+ */
+.pin {
+  padding: 0 var(--pad) 12px;
+}
+
+.pin__head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  color: var(--accent);
+}
+
+.pin__note {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+.idhit {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px;
+  text-align: left;
+  border-radius: var(--r-md);
+  background:
+    linear-gradient(180deg, var(--accent-soft), transparent 70%),
+    var(--bg-elev);
+  border: 1.5px solid var(--accent-line);
+  box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow-2);
+  transition: transform var(--dur-1) var(--spring), border-color var(--dur-1) var(--ease);
+}
+
+.idhit:active {
+  transform: scale(0.985);
+}
+
+@media (hover: hover) {
+  .idhit:hover {
+    border-color: var(--accent);
+  }
+}
+
+.idhit__thumb {
+  width: 72px;
+  aspect-ratio: 3 / 4;
+  flex: none;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg-elev-2);
+}
+
+.idhit__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.idhit__title {
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.idhit__meta {
+  margin-top: 5px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.idhit__id {
+  margin-top: 6px;
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* Still asking, or the lookup itself failed. */
+.idhit--ghost {
+  border-color: var(--line-strong);
+  border-style: dashed;
+  box-shadow: none;
+}
+
+.idhit--ghost .idhit__thumb {
+  width: 72px;
+}
+
+/* The id parses but no album answers to it. */
+.idhit--miss {
+  border-color: var(--line-strong);
+  border-style: dashed;
+  box-shadow: none;
+  background: transparent;
+}
+
+.idhit--miss .idhit__title {
+  color: var(--text-dim);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+/* ==========================================================================
+   Switch
+   ========================================================================== */
+
+.switch {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--bg-press);
+  border: 1px solid var(--line-strong);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: background var(--dur-2) var(--ease), border-color var(--dur-2) var(--ease),
+    box-shadow var(--dur-2) var(--ease);
+}
+
+.switch i {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--text-faint);
+  box-shadow: var(--shadow-1);
+  transition: transform var(--dur-3) var(--spring), background var(--dur-2) var(--ease);
+}
+
+.switch--on {
+  background: var(--accent-grad);
+  border-color: transparent;
+  box-shadow: var(--accent-glow);
+}
+
+.switch--on i {
+  transform: translateX(18px);
+  background: #fff;
+}
+
+/* ==========================================================================
+   Chips / tags / buttons
+   ========================================================================== */
+
+.chips {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 0 var(--pad);
+}
+
+/* Multi-word search: the chip row *is* the query, tapping one removes it. */
+.terms {
+  padding-bottom: 10px;
+}
+
+.terms__lead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 0 var(--pad) 8px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.terms__hint {
+  font-size: 11px;
+  opacity: 0.75;
+}
+
+.chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  font-size: 13px;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  color: var(--text-dim);
+  transition:
+    background var(--dur-1) var(--ease),
+    color var(--dur-1) var(--ease),
+    border-color var(--dur-1) var(--ease),
+    transform var(--dur-1) var(--spring);
+}
+
+/* Touch target is bigger than the pill: 34 px of paint, 44 px of reach. The
+   pseudo-element belongs to the button, so taps still land on it. */
+.chip::after {
+  content: '';
+  position: absolute;
+  inset: -5px -3px;
+}
+
+.chip:active {
+  transform: scale(0.96);
+}
+
+.chip--on {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent-strong);
+}
+
+.chip--icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chip--icon svg {
+  flex: none;
+  opacity: 0.6;
+}
+
+/* Search tab, before a keyword is typed ---------------------------------- */
+
+.searchhome {
+  padding-top: 6px;
+}
+
+.tip {
+  display: flex;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--r-md);
+  border: 1px dashed var(--line-strong);
+  background: linear-gradient(180deg, var(--accent-soft), transparent 78%);
+  color: var(--text-dim);
+}
+
+.tip__icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 10px;
+  background: var(--bg-elev);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.tip__title {
+  margin-bottom: 4px;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.tip__text {
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+@media (hover: hover) {
+  .chip:hover {
+    background: var(--bg-elev-2);
+    border-color: var(--line-strong);
+    color: var(--text);
+  }
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: var(--r-md);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  box-shadow: var(--ring), var(--shadow-1);
+  transition:
+    transform var(--dur-1) var(--spring),
+    filter var(--dur-1) var(--ease),
+    opacity var(--dur-1) var(--ease),
+    background var(--dur-1) var(--ease);
+}
+
+.btn:active {
+  transform: scale(0.975);
+}
+
+.btn--primary {
+  background: var(--accent-grad);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: var(--accent-glow), var(--ring);
+}
+
+@media (hover: hover) {
+  .btn:hover {
+    filter: brightness(1.08);
+  }
+
+  .btn:not(.btn--primary):hover {
+    background: var(--bg-elev-2);
+  }
+}
+
+.btn--block {
+  width: 100%;
+}
+
+/* Reversible-looking but destructive: tinted rather than filled, so it does not
+   compete with the primary action next to it. */
+.btn--danger {
+  color: var(--danger);
+  background: rgba(255, 84, 112, 0.12);
+  border-color: rgba(255, 84, 112, 0.28);
+  box-shadow: none;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  box-shadow: none;
+}
+
+.btn:disabled:hover {
+  filter: none;
+}
+
+/* ==========================================================================
+   Bottom navigation
+   ========================================================================== */
+
+.nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  display: flex;
+  height: calc(var(--nav-h) + var(--safe-bottom));
+  padding-bottom: var(--safe-bottom);
+  /* Near-opaque rather than properly translucent: at 0.86 the cover art behind
+     the bar was legible enough to read as a second layer sliding underneath it. */
+  background: var(--glass-elev);
+  background: color-mix(in srgb, var(--bg-elev) 94%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+  border-top: 1px solid var(--line);
+}
+
+.nav__brand {
+  display: none;
+}
+
+.nav button {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--text-faint);
+  font-size: 10.5px;
+  font-weight: 600;
+  /* Establishes a stacking context so the capsule can sit at z-index -1 and
+     paint behind the glyph and label without escaping behind the bar itself. */
+  isolation: isolate;
+  transition: color var(--dur-2) var(--ease);
+}
+
+/* The icon box is the capsule's containing block: whatever the button's own
+   height and padding do, the capsule stays concentric with the glyph. */
+.nav__ico {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.nav__ico > svg {
+  position: relative;
+  transition: transform var(--dur-3) var(--spring);
+}
+
+.nav button[aria-current='page'] {
+  color: var(--accent);
+}
+
+.nav button[aria-current='page'] .nav__ico > svg {
+  transform: scale(1.06);
+}
+
+.nav button:active .nav__ico > svg {
+  transform: scale(0.88);
+}
+
+/* The active tab sits in a soft ember capsule; it appears and disappears with
+   a spring rather than sliding between tabs, because the tabs are far apart and
+   a long slide would read as a different gesture. Sized around a 21px glyph:
+   44 x 28, centred with negative margins, so it does not depend on the
+   button's internal box model. */
+.nav__pill {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 44px;
+  height: 28px;
+  margin: -14px 0 0 -22px;
+  z-index: -1;
+  border-radius: 11px;
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+  opacity: 0;
+  transform: scale(0.72);
+  transition: opacity var(--dur-2) var(--ease), transform var(--dur-3) var(--spring);
+}
+
+.nav button[aria-current='page'] .nav__pill {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.nav__label {
+  position: relative;
+}
+
+/* The top-bar copy of the album name only appears once the hero headline has
+   scrolled under the bar; before that it is a truncated duplicate. */
+.topbar__title {
+  transition: opacity var(--dur-2) var(--ease);
+}
+
+.topbar__title--ghost {
+  opacity: 0;
+}
+
+/* Two "more"-style actions on one row: the auto margin belongs to the group. */
+.section__tools {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.section__tools .section__more {
+  margin-left: 0;
+}
+
+.section__count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* "12 章已下载" next to the chapter count. Green, because it is the same
+   signal as the tick on the row, and it has to survive the faint grey the
+   count beside it uses. */
+.section__stored {
+  /* Section titles are already a flex row with an 8px gap; a full margin on
+     top of that read as a separate column. */
+  margin-left: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--ok);
+}
+
+/* Whole-series download: state and action in one strip under the chapter
+   header, so a queue of three hundred chapters is not invisible from the page
+   that started it. */
+.series-dl {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 2px 0 10px;
+  padding: 10px 12px 11px;
+  border-radius: var(--r-md);
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+}
+
+.series-dl__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.series-dl__text {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.series-dl__text b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.series-dl__sub {
+  color: var(--text-faint);
+}
+
+.series-dl__act {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-dim);
+  background: var(--bg-elev-2);
+  border: 1px solid var(--line);
+  transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
+}
+
+.series-dl__act:active {
+  background: var(--bg-press);
+}
+
+.series-dl__act:disabled {
+  opacity: 0.5;
+}
+
+.series-dl__act--primary {
+  color: #fff;
+  background: var(--accent-grad);
+  border-color: transparent;
+  box-shadow: var(--accent-glow);
+}
+
+/* Two pixels, like the download rows on the shelf: a progress bar that is
+   itself a landmark competes with the chapter rows it belongs to. */
+.series-dl__bar {
+  display: block;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--line-strong);
+  overflow: hidden;
+}
+
+.series-dl__bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent-grad);
+  transition: width var(--dur-2) var(--ease);
+}
+
+/* Tags on the detail page scroll sideways instead of wrapping: a wrapped row
+   of twelve left one chip alone on a line, which reads as a stray label. */
+.chips--scroll {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+
+.chips--scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.chips--scroll .chip {
+  flex: none;
+}
+
+/* ==========================================================================
+   Discover page
+   ========================================================================== */
+
+/* Two chip rows above a list that pages forever. The top bar is already
+   sticky at `top: 0`; a second sticky row would have to know its height, which
+   changes between the phone and the frameless desktop caption, so these scroll
+   away with the content and the "back to top" pill brings them back. */
+.discover__bar {
+  padding-top: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.discover__orders {
+  margin-top: 8px;
+}
+
+/* `2026第267期11.27 - 11.20`, printed as the server wrote it: it is the only
+   thing on screen that says which seven days a chart covers. */
+.discover__range {
+  padding: 8px var(--pad) 0;
+  font-size: 11.5px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.discover__head {
+  padding-top: 10px;
+}
+
+/* The one control on this page with no list behind it. */
+.shuffle {
+  flex: none;
+  gap: 5px;
+  font-weight: 600;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-color: transparent;
+}
+
+.shuffle[data-busy] {
+  opacity: 0.6;
+}
+
+.shuffle[data-busy] svg {
+  animation: pull-spin 900ms linear infinite;
+}
+
+/* Chart position. Top-right corner: the read-progress pill owns the top-left
+   and the page count owns the bottom-left. */
+.card__rank {
+  position: absolute;
+  z-index: 2;
+  top: 6px;
+  right: 6px;
+  min-width: 20px;
+  padding: 2px 5px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  background: rgba(8, 9, 13, 0.5);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
+/* Podium only — a chart where every number is orange has no podium. */
+.card__rank[data-top] {
+  background: rgba(255, 107, 69, 0.92);
+  box-shadow: 0 2px 10px -4px rgba(0, 0, 0, 0.8);
+}
+
+/* ==========================================================================
+   Author page
+   ========================================================================== */
+
+/* The count under the title: "已找到 31 部" while scanning, "共 31 部作品"
+   once the scan reached the end. It is deliberately not a server total —
+   `/search` counts LIKE matches by other people. */
+.author__meta {
+  padding: 2px var(--pad) 10px;
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
+/* ==========================================================================
+   Detail page
+   ========================================================================== */
+
+.hero {
+  position: relative;
+  display: flex;
+  gap: 14px;
+  padding: 20px var(--pad) 18px;
+  /* Clips the blurred cover so it can never widen the scroll container. */
+  overflow: hidden;
+  isolation: isolate;
+}
+
+/* The cover itself, blurred and pushed behind the page, becomes the section's
+   colour. It is the cheapest way to make a detail page feel art-directed:
+   one extra paint of an image that is already in the HTTP cache.
+
+   The box is tied to the hero's own height rather than a fixed 340px slab. The
+   slab was tuned against the phone hero; on the desktop side column the hero is
+   taller, so the blur ran ~70px past the bottom of the cover and sat behind the
+   first line of the synopsis as an unexplained haze. Once the mask reaches
+   transparent before the hero ends, the same rule works at any height. */
+.hero__glow {
+  position: absolute;
+  z-index: -1;
+  top: -70px;
+  bottom: -30px;
+  left: -12%;
+  right: -12%;
+  height: auto;
+  background-size: cover;
+  background-position: 50% 20%;
+  filter: blur(54px) saturate(155%);
+  opacity: 0.4;
+  -webkit-mask-image: linear-gradient(180deg, #000 6%, rgba(0, 0, 0, 0.4) 46%, transparent 86%);
+  mask-image: linear-gradient(180deg, #000 6%, rgba(0, 0, 0, 0.4) 46%, transparent 86%);
+  pointer-events: none;
+}
+
+[data-theme='light'] .hero__glow {
+  opacity: 0.22;
+}
+
+.hero__cover {
+  width: 112px;
+  aspect-ratio: 3 / 4;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: var(--bg-elev-2);
+  flex: none;
+  box-shadow: var(--shadow-3), var(--ring);
+}
+
+.hero__info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 7px;
+}
+
+.hero__title {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.32;
+  letter-spacing: -0.3px;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.hero__author {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 10px;
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
+/* A name is a way into their other work, not decoration. The underline is the
+   only affordance the hero has room for — a row of pills here would read as a
+   second tag row, and the tags are already right below. Full-strength text
+   against the dimmed age is what separates the two at a glance. */
+.hero__authorlink {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  transition: color var(--dur-1) var(--ease);
+}
+
+.hero__authorlink:active {
+  color: var(--accent);
+}
+
+.hero__stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+.hero__stats > span {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-elev-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.desc-wrap {
+  padding: 0 var(--pad);
+}
+
+/* The side column and the reading column pad differently on desktop, so the
+   inset lives on the wrapper and the text itself stays flush. */
+.desc {
+  padding: 0;
+  font-size: 13.5px;
+  color: var(--text-dim);
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.desc--clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Expanding the synopsis used to be a grey line of text that read as disabled;
+   the chevron points where the text is going to come from. */
+.desc-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-dim);
+  transition: color var(--dur-1) var(--ease);
+}
+
+.desc-toggle svg {
+  transform: rotate(90deg);
+  transition: transform var(--dur-2) var(--ease);
+}
+
+.desc-toggle[aria-expanded='true'] svg {
+  transform: rotate(-90deg);
+}
+
+@media (hover: hover) {
+  .desc-toggle:hover {
+    color: var(--accent-strong);
+  }
+}
+
+.actions {
+  display: flex;
+  gap: 10px;
+  padding: 16px var(--pad) 14px;
+}
+
+.actions .btn {
+  height: 48px;
+  font-size: 15.5px;
+}
+
+/* Chapter list ----------------------------------------------------------- */
+
+.list {
+  padding: 0 var(--pad);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chapter {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--row-h);
+  padding: 11px 14px;
+  border-radius: var(--r-md);
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  box-shadow: var(--ring);
+  width: 100%;
+  text-align: left;
+  transition:
+    background var(--dur-1) var(--ease),
+    border-color var(--dur-1) var(--ease),
+    transform var(--dur-1) var(--spring);
+}
+
+/*
+ * Two targets instead of one: open the chapter, or fetch it.
+ *
+ * Both are buttons, so on the detail page the row itself has to be a plain
+ * container — a button inside a button is invalid HTML and the inner one
+ * silently swallows the outer's taps. The reader's chapter sheet keeps the
+ * plain button form, so the padding stays on `.chapter` and this variant
+ * hands it down to `.chapter__open` instead.
+ */
+.chapter--split {
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.chapter__open {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--row-h);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 8px 11px 14px;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chapter__open:active {
+  background: var(--bg-press);
+}
+
+/*
+ * Download control.
+ *
+ * 44 px is the smallest comfortable touch target and just fits "100 %" at
+ * 10.5 px. Four states, one glyph each: an arrow to fetch, a clock while
+ * queued, a percentage while it runs, a tick once the chapter is whole.
+ */
+.chapter__dl {
+  flex: none;
+  width: 44px;
+  display: grid;
+  place-items: center;
+  background: none;
+  border: 0;
+  color: var(--text-faint);
+  cursor: pointer;
+  transition:
+    color var(--dur-1) var(--ease),
+    background var(--dur-1) var(--ease);
+}
+
+.chapter__dl:active {
+  background: var(--bg-press);
+}
+
+.chapter__dl--queued {
+  opacity: 0.7;
+}
+
+.chapter__dl--partial {
+  color: var(--accent-strong);
+  opacity: 0.85;
+}
+
+.chapter__dl--on {
+  color: var(--accent-strong);
+}
+
+.chapter__dl--done {
+  color: var(--ok);
+}
+
+.chapter__dl-pct {
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: -0.2px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Waiting for the chapter payload: a breathing dot, not "0 %". */
+.chapter__dl-pct--wait {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: dl-wait 1.15s var(--ease) infinite;
+}
+
+@keyframes dl-wait {
+  0%,
+  100% {
+    opacity: 0.28;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chapter__dl-pct--wait {
+    animation: none;
+    opacity: 0.7;
+  }
+}
+
+/*
+ * Skipping offscreen rows is only worth its cost on genuinely long lists.
+ *
+ * It used to be on every chapter row. Two things argued against that. The
+ * intrinsic size was wrong — 24px is the badge, but the row is 52px tall after
+ * `min-height`, so unrealised rows claimed 48px and the list grew as they came
+ * into view. And a row that opts into content-visibility is re-evaluated the
+ * moment the pointer lands on it, which is the one moment the reader is looking
+ * at that row most closely; a re-layout there reads as the list twitching under
+ * the cursor. Ordinary series (forty-odd chapters) gain nothing from the
+ * skip, so it now only applies past `LONG_LIST` rows (see detail.tsx), where
+ * the frame cost of "展开全部" on several hundred rows is the real problem.
+ */
+.list--long .chapter {
+  content-visibility: auto;
+  /* Content box: 52px row − 22px padding − 2px border. */
+  contain-intrinsic-size: auto 28px;
+}
+
+.chapter:active {
+  transform: scale(0.99);
+  background: var(--bg-press);
+}
+
+@media (hover: hover) {
+  .chapter:hover {
+    background: var(--bg-elev-2);
+    border-color: var(--line-strong);
+  }
+}
+
+/*
+ * "跳到第 N 章".
+ *
+ * The only way into the middle of a long series without 200 rows of thumb
+ * travel. Enter submits, so a numeric keyboard's return key works.
+ */
+.chapter-jump {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* Same inset as `.list` and `.series-dl`: this section's children carry
+     their own padding rather than inheriting it from the section. */
+  padding: 0 var(--pad) 10px;
+}
+
+.chapter-jump__label {
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.chapter-jump__input {
+  width: 96px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-elev);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  box-shadow: var(--ring);
+}
+
+.chapter-jump__input::placeholder {
+  color: var(--text-faint);
+}
+
+.chapter-jump__input:focus {
+  outline: none;
+  border-color: var(--line-strong);
+}
+
+.chapter-jump__btn {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-elev);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: var(--ring);
+}
+
+.chapter-jump__btn:disabled {
+  opacity: 0.4;
+}
+
+.chapter-jump__btn:active {
+  background: var(--bg-press);
+}
+
+/* Landing flash: after a jump the row has to say "this one", or the eye has
+   nothing to lock onto in a screen full of identical rows. */
+@keyframes chapter-landed {
+  0%,
+  55% {
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+  100% {
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+
+.chapter--landed {
+  animation: chapter-landed 1.5s var(--ease) both;
+}
+
+.chapter__index {
+  flex: none;
+  min-width: 27px;
+  height: 24px;
+  padding: 0 5px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--bg-elev-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.chapter__name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* "This chapter is on disk": a tick rather than a word, because the row
+   already carries an index, a name and often a progress pill. */
+.chapter__stored {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: var(--ok);
+  background: rgba(52, 211, 153, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.26);
+}
+
+/* Marks the row "continue reading" would open. */
+.chapter__progress {
+  flex: none;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+/* ==========================================================================
+   Reader
+   ========================================================================== */
+
+.reader {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: #000;
+  /* Both axes: zooming in makes the column wider than the screen, and the
+     gesture that zooms is the same one that has to pan afterwards. At 1× there
+     is no horizontal overflow, so no scrollbar either. */
+  overflow: auto;
+  overscroll-behavior: contain;
+  /* Space the fixed bars take out of the reading column. Kept here rather than
+     in the page container so a platform can tighten one without the other. */
+  --reader-top-h: 52px;
+  --reader-bottom-h: 68px;
+}
+
+/*
+ * The scrolling belongs to an inner box, not to `.reader` itself.
+ *
+ * `.reader__bar` is a fixed bar pinned to the bottom, and it used to sit on top
+ * of the reader's own scrollport — so at 2× zoom the horizontal scrollbar was
+ * drawn underneath the bar and there was no way to drag the page sideways. The
+ * scrollport now ends above the bar, which puts both scrollbars where they can
+ * be seen and grabbed.
+ *
+ * The cost is that pages no longer slide *under* the translucent bar: the bar
+ * is a real footer now. The page column's own bottom padding is gone with it,
+ * so the last page still ends exactly at the bar's top edge.
+ */
+.reader--paged {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: calc(var(--reader-bottom-h) + var(--safe-bottom));
+}
+
+/* Chrome hidden: the bar has slid away, so give its space back to the column.
+   Only the container's height changes — the text does not move, because the
+   scroll offset is untouched — so the reveal is free of a jump. */
+.reader--bare {
+  padding-bottom: 0;
+}
+
+.reader__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/*
+ * The reader before there is a chapter (see `ReaderGate`).
+ *
+ * It replaces the word 加载中 on a blank screen. The placeholder is shaped like
+ * a page at the same aspect ratio the reader uses, so the chapter fills it in
+ * rather than replacing a grey rectangle with something unrelated. Colours are
+ * hard-coded dark because `.reader` is black in both themes.
+ */
+.reader__gate {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: calc(var(--reader-top-h) + var(--safe-top) + 16px) 24px
+    calc(var(--reader-bottom-h) + var(--safe-bottom) + 16px);
+  text-align: center;
+}
+
+.reader__gate-page {
+  position: relative;
+  width: min(100%, 320px);
+  aspect-ratio: 0.6967;
+  max-height: 44vh;
+  border-radius: 10px;
+  background: #14161c;
+  overflow: hidden;
+}
+
+/* Only while a request is actually in flight. A failed load shows the same
+   shape, still — a sweeping shimmer would read as "still trying". */
+.reader__gate-page--live::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 25%,
+    rgba(255, 255, 255, 0.055) 45%,
+    transparent 65%
+  );
+  background-size: 240% 100%;
+  animation: reader-gate-sweep 1.7s linear infinite;
+}
+
+@keyframes reader-gate-sweep {
+  from {
+    background-position: 140% 0;
+  }
+  to {
+    background-position: -40% 0;
+  }
+}
+
+.reader__gate-title {
+  font-size: 15px;
+  font-weight: 650;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.reader__gate-sub {
+  max-width: 300px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.reader__gate-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reader__gate-page--live::after {
+    animation: none;
+  }
+}
+
+/*
+ * The column the pages live in.
+ *
+ * Zoom is applied as width, not as a transform: `transform: scale()` would
+ * leave `scrollHeight`, every `offsetTop` and the preload window describing
+ * the unzoomed page, and the reader's resume, paging and progress all read
+ * those. A wider column makes the height follow through `aspect-ratio`, so
+ * the browser keeps the geometry consistent for us.
+ */
+.reader__pager {
+  width: calc(100% * var(--zoom, 1));
+  /* Only the top bar overlaps the column; the bar height is reserved by the
+     scroll container instead (see `.reader--paged`). */
+  padding: var(--reader-top-h) 0 0;
+}
+
+/* The reader is its own chunk, so for the first frame after a tap there is
+   nothing to render yet. Black, centred, no spinner — the chapter request is
+   already running and a spinner would flash once and leave. */
+.reader--booting {
+  display: grid;
+  place-items: center;
+  color: #888;
+  font-size: 13px;
+}
+
+.reader__page {
+  width: 100%;
+  /* Deliberately not a floor. The inline `aspect-ratio` already gives the box a
+     height from the first frame (the album's learned ratio stands in for a page
+     that has not decoded yet), so the 40vh this used to carry only ever added
+     height to pages shorter than it — and the short ones are exactly the
+     landscape spreads. On a 390x844 phone that made a 1672x1200 page a 390x338
+     box around 390x280 of artwork, and the de-scrambled canvas, which fills the
+     box at `100% x 100%`, was pulled vertical by the difference. */
+  min-height: 0;
+  display: block;
+  background: #0a0a0a;
+}
+
+.reader__canvas {
+  width: 100%;
+  display: block;
+}
+
+/* A descrambled page appears all at once when its canvas is painted; a short
+   fade keeps that from reading as a flash between pages. */
+.reader__page canvas {
+  animation: page-in 0.18s var(--ease) both;
+}
+
+/*
+ * The de-scrambled bitmap has the page's own ratio, but the element is
+ * stretched to the page box (`100% x 100%`, set inline) — and a replaced
+ * element with no `object-fit` defaults to `fill`, which squashes the drawing
+ * the moment the two ratios disagree by anything. They no longer should, but
+ * `contain` makes a future mismatch a letterbox instead of a deformed page.
+ *
+ * The <img> path needs nothing: it carries `height: auto`, so its own ratio
+ * decides its height and `object-fit` never comes into play.
+ */
+.reader__page > canvas {
+  object-fit: contain;
+}
+
+/*
+ * A page whose bitmap has not arrived.
+ *
+ * It used to be a plain black box — indistinguishable from a broken image on a
+ * dark page, and the only feedback while a 200 KB file crawls in. The faint
+ * page number answers "is it moving?"; the breathing is opt-in via `--live`
+ * because the reader keeps ~5 pages mounted and only the visible ones should
+ * animate.
+ */
+.reader__page-wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #0d0e12;
+  pointer-events: none;
+}
+
+.reader__page-wait--live {
+  animation: reader-wait 1.6s ease-in-out infinite;
+}
+
+@keyframes reader-wait {
+  0%,
+  100% {
+    background-color: #0d0e12;
+  }
+  50% {
+    background-color: #15171e;
+  }
+}
+
+.reader__page-no {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.16);
+}
+
+/*
+ * A page that ran out of mirrors.
+ *
+ * The retry used to be a bare 12px <button>, which on a phone meant a tap most
+ * thumbs missed — and missing it hit the reading surface instead, toggling the
+ * bars, so the page looked unrecoverable. The button now fills the page, and
+ * carries a real target size rather than only a font size.
+ */
+.reader__page-fail {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  background: #0a0a0a;
+}
+
+.reader__page-retry {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  min-height: 48px;
+  padding: 16px 24px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.68);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.reader__page-retry:active {
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.reader__page-retry-hint {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.42);
+}
+
+.reader__bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  /* Locked to the height the scroll container reserves above it, or the bar's
+     natural height (content + padding) leaves a sliver of black between the
+     scrollport and the bar where the scrollbar should be. */
+  height: calc(var(--reader-bottom-h) + var(--safe-bottom));
+  box-sizing: border-box;
+  padding: 0 var(--pad);
+  background: linear-gradient(180deg, rgba(14, 14, 18, 0.86), rgba(8, 8, 11, 0.97));
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  color: #fff;
+  font-size: 13px;
+  transform: translateY(0);
+  transition: transform var(--dur-2) var(--ease);
+}
+
+.reader__bar--hidden {
+  transform: translateY(110%);
+}
+
+/*
+ * The track is a 3px bar but the touch target is not: the wrapper is padded to
+ * ~24px so scrubbing does not require pixel-perfect aim.
+ */
+.reader__progress {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  padding: 9px 0;
+  height: auto;
+  background: none;
+  touch-action: none;
+}
+
+.reader__track {
+  position: relative;
+  flex: 1;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.reader__track i {
+  position: relative;
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent-grad);
+  box-shadow: 0 0 12px rgba(255, 107, 69, 0.5);
+  /* Short on purpose: the scrubber is dragged, and a long ease reads as lag. */
+  transition: width 0.14s linear;
+}
+
+/* A lit head on the progress bar: it is what tells the eye the bar is
+   interactive rather than decorative. */
+.reader__track i::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  margin-top: -5.5px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(255, 107, 69, 0.32), 0 2px 8px rgba(0, 0, 0, 0.55);
+  transform: translateX(50%) scale(0.92);
+  transition: transform var(--dur-2) var(--spring);
+}
+
+.reader__progress:active .reader__track i::after {
+  transform: translateX(50%) scale(1.25);
+}
+
+.reader__count {
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.8);
+  padding: 4px 2px;
+}
+
+.reader__count--scrub {
+  color: #fff;
+  font-weight: 700;
+}
+
+/* Zoom readout. It appears only while zoomed, where it doubles as the way
+   back to 1× — the reader who pinched to 2.4× otherwise has no way to find
+   "fit the screen" again except pinching down by eye. */
+.reader__zoom {
+  flex: none;
+  min-width: 38px;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.13);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+.reader__zoom:active {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* Chapter step inside the bottom bar. Disabled rather than hidden at the ends,
+   so the bar does not reflow when crossing a chapter boundary. */
+.reader__step {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 34px;
+  border-radius: 9px;
+  color: rgba(255, 255, 255, 0.7);
+  transition: background var(--dur-1) var(--ease), opacity var(--dur-1) var(--ease);
+}
+
+.reader__step:active {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.reader__step:disabled {
+  opacity: 0.25;
+}
+
+/* End of chapter --------------------------------------------------------- */
+
+.reader__end {
+  /* The scroll container reserves the bar's height, so the card only needs its
+     own air underneath. Capped and centred because the container is as wide as
+     the zoom level: at 2× a full-width card would be twice the screen, with its
+     two buttons stranded in the left half. */
+  width: min(560px, calc(100% - 2 * var(--pad)));
+  margin: 30px auto 24px;
+  padding: 26px 18px 24px;
+  border-radius: var(--r-lg);
+  text-align: center;
+  background:
+    radial-gradient(120% 120% at 50% 0%, rgba(255, 107, 69, 0.14), transparent 62%),
+    rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.reader__end-text {
+  margin-bottom: 16px;
+  font-size: 12.5px;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.reader__end-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+}
+
+.reader__end-actions .btn {
+  min-width: 116px;
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.13);
+  color: #fff;
+}
+
+.reader__end-actions .btn--primary {
+  background: var(--accent-grad);
+  border-color: transparent;
+  box-shadow: var(--accent-glow);
+}
+
+.reader__end-actions .btn:disabled {
+  opacity: 0.35;
+}
+
+/* Countdown to the next chapter.
+   Fixed, so its own height never enters the scroll geometry that decides
+   whether the reader has reached the end, and at the top, because the bottom
+   of a finished chapter is already occupied by the end card and the bar. */
+.reader__auto {
+  position: fixed;
+  left: 50%;
+  top: calc(var(--reader-top-h) + 12px);
+  z-index: 65;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 10px 9px 15px;
+  border-radius: 999px;
+  background: rgba(20, 20, 24, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  animation: auto-in 0.2s var(--ease) both;
+}
+
+@keyframes auto-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+}
+
+.reader__auto-cancel {
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-size: 12px;
+}
+
+.reader__auto-cancel:active {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* Emptying as the seconds run out, so the wait is visible rather than
+   something the reader has to count. */
+.reader__auto-bar {
+  position: absolute;
+  left: 15px;
+  bottom: 4px;
+  height: 2px;
+  max-width: calc(100% - 30px);
+  border-radius: 2px;
+  background: var(--accent-grad);
+  transition: width 0.9s linear;
+}
+
+.reader__count {
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+/* There were two copies of this block, the later one shadowing the earlier;
+   they disagreed on the bottom padding and the transition duration. */
+.reader__top {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: calc(8px + var(--safe-top)) var(--pad) 8px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.8), transparent);
+  color: #fff;
+  transition: transform 0.24s var(--ease);
+}
+
+.reader__top--hidden {
+  transform: translateY(-110%);
+}
+
+.reader__top-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reader__top .iconbtn {
+  color: #fff;
+}
+
+/* ==========================================================================
+   Bottom sheet (chapter list, page jump)
+   ========================================================================== */
+
+.sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: flex-end;
+  background: rgba(0, 0, 0, 0.55);
+  animation: scrim-in var(--dur-2) var(--ease) both;
+}
+
+@keyframes scrim-in {
+  from {
+    background: rgba(0, 0, 0, 0);
+  }
+}
+
+/* Confirmation card. Centred on every width — a bottom sheet would imply "this
+   is a list of choices", and the question here is a single yes/no. */
+.sheet--confirm {
+  align-items: center;
+  justify-content: center;
+  padding: var(--pad);
+}
+
+.confirm {
+  width: min(360px, 100%);
+  padding: 20px 18px 16px;
+  border-radius: var(--r-lg);
+  background: var(--bg-elev);
+  box-shadow: var(--shadow-3), var(--ring);
+  animation: sheet-in 0.26s var(--spring);
+}
+
+.confirm__title {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+}
+
+.confirm__text {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--text-dim);
+}
+
+.confirm__actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.confirm__actions .btn {
+  flex: 1;
+}
+
+.sheet__panel {
+  position: relative;
+  width: 100%;
+  max-height: 72vh;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: calc(10px + var(--safe-bottom));
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  background: var(--bg-elev);
+  box-shadow: 0 -20px 50px -20px rgba(0, 0, 0, 0.8), var(--ring);
+  animation: sheet-in 0.34s var(--spring);
+}
+
+.sheet__panel--form {
+  padding-bottom: calc(18px + var(--safe-bottom));
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(36px);
+    opacity: 0.4;
+  }
+}
+
+/* The grabber is the only affordance that says "this sheet can be dismissed". */
+.sheet__grabber {
+  width: 38px;
+  height: 4px;
+  margin: 8px auto 0;
+  border-radius: 2px;
+  background: var(--line-strong);
+}
+
+.sheet__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 14px var(--pad) 12px;
+  font-size: 15px;
+  font-weight: 700;
+  border-bottom: 1px solid var(--line);
+}
+
+/* Album titles run long. Clamped so the actions below stay reachable on a short
+   screen instead of being pushed past the fold by a three-line header. */
+.sheet__head-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.sheet__list {
+  overflow-y: auto;
+  padding: 10px var(--pad) 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* One action per row. Chapter rows are 50px tall and the two lists can appear
+   in the same sheet, so the heights match rather than following the text. */
+.sheet__act {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 50px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg-elev);
+  color: var(--text);
+  text-align: left;
+  transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease);
+}
+
+.sheet__act:active:not(:disabled) {
+  background: var(--bg-elev-2);
+}
+
+.sheet__act:disabled {
+  opacity: 0.45;
+}
+
+.sheet__act--danger {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 28%, var(--line));
+}
+
+.sheet__act-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.sheet__act-sub {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-dim);
+}
+
+.sheet__form {
+  display: flex;
+  gap: 10px;
+  padding: 16px var(--pad) 4px;
+}.sheet__form input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-elev-2);
+  color: var(--text);
+  outline: none;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chapter--on {
+  position: relative;
+  border-color: var(--accent-line);
+  background:
+    linear-gradient(90deg, var(--accent-soft), transparent 70%),
+    var(--bg-elev);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+.chapter--on::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent-grad);
+}
+
+.chapter--on .chapter__index,
+.chapter--on .chapter__name {
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   States: skeleton / empty / error
+   ========================================================================== */
+
+/*
+ * A placeholder that breathes instead of sweeping.
+ *
+ * The old shimmer ran a 1.3 s band from `--bg-elev` to `--bg-elev-2` and back.
+ * Those two greys are ~7 % apart, so on a near-black page the band read as a
+ * dirty streak crawling across the screen rather than as light. A slow opacity
+ * pulse carries the same "not ready yet" with nothing moving across the page.
+ */
+.skeleton {
+  background: var(--bg-elev-2);
+  border-radius: var(--r-sm);
+  animation: skeleton-breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes skeleton-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.58;
+  }
+}
+
+/* Card body placeholders: the real card has a title line and a meta line, so
+   the ghost needs both or the grid shrinks by ~24 px when the data lands. */
+.sk-line {
+  height: 11px;
+  width: 86%;
+  margin-top: 9px;
+  border-radius: 5px;
+}
+
+.sk-line--short {
+  height: 9px;
+  width: 52%;
+  margin-top: 6px;
+}
+
+.sk-chip {
+  height: 34px;
+  border-radius: 999px;
+}
+
+/* End of an infinite list: an 80 px hairline says "that was all" without a
+   sentence that reads like a console log. */
+.feed-end {
+  width: 80px;
+  height: 1px;
+  margin: 22px auto 26px;
+  background: var(--line-strong);
+  border-radius: 1px;
+}
+
+/*
+ * The tail of a paged list.
+ *
+ * One row for three states — fetching, failed, nothing more — so the last card
+ * does not shift when a request starts. The failure state is a button, not a
+ * sentence: a dropped request at the bottom of a feed used to look exactly
+ * like the end of it, and the only way on was to leave the page and come back.
+ */
+.listfoot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 52px;
+  padding: 8px var(--pad);
+  color: var(--text-faint);
+}
+
+button.listfoot--error {
+  width: 100%;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: var(--r-md);
+  transition: background-color var(--dur-1) var(--ease);
+}
+
+button.listfoot--error:active {
+  background: var(--accent-soft);
+}
+
+/* Content that replaces a skeleton fades in over one frame and a half: enough
+   to read as "this arrived", short enough that nobody waits for it. */
+.load-fade {
+  animation: load-fade 0.14s var(--ease) both;
+}
+
+@keyframes load-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Three dots for a wait with no shape to draw — a footer that says "loading"
+   in words is an engineering log, not an interface. */
+.dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  vertical-align: middle;
+}
+
+.dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.3;
+  animation: dot-pulse 1.1s ease-in-out infinite;
+}
+
+.dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes dot-pulse {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  35% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+/* A skeleton that got a real banner shape still needs to not look like a
+   pressed button: no shadow, no hover lift. */
+.featured--ghost {
+  background: var(--bg-elev);
+  pointer-events: none;
+}
+
+.sk-card {
+  aspect-ratio: 3 / 4;
+  width: 100%;
+}
+
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  max-width: 380px;
+  margin: 0 auto;
+  padding: 48px var(--pad);
+  text-align: center;
+  color: var(--text-faint);
+  font-size: 14px;
+}
+
+.state__title {
+  color: var(--text);
+  font-size: 15.5px;
+  font-weight: 650;
+}
+
+.state__icon {
+  position: relative;
+  width: 54px;
+  height: 54px;
+  display: grid;
+  place-items: center;
+  border-radius: 18px;
+  background:
+    radial-gradient(120% 120% at 50% 0%, var(--accent-soft), transparent 70%),
+    var(--bg-elev);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text-dim);
+}
+
+/* A dashed echo of the tile: enough to read as an illustration at rest, cheap
+   enough not to need a drawing per state. */
+.state__icon::after {
+  content: '';
+  position: absolute;
+  inset: -9px;
+  border-radius: 27px;
+  border: 1px dashed var(--line-strong);
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+/* Back to top ------------------------------------------------------------ */
+
+/*
+ * A small pill that appears once a screen and a half of content has gone by.
+ *
+ * It sits above the bottom bar rather than in the scroll flow, so it does not
+ * travel with the content and does not add a row to every list. The visibility
+ * is a dataset flag, not state: see `syncChrome` in `app.tsx`.
+ */
+.totop {
+  position: fixed;
+  right: 14px;
+  bottom: calc(var(--nav-h) + var(--safe-bottom) + 14px);
+  z-index: 25;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: var(--text);
+  background: var(--glass-elev);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-2), var(--ring);
+  /* Hidden by default; the transform keeps the entrance to a few pixels so it
+     never slides across the artwork. */
+  opacity: 0;
+  transform: translateY(10px) scale(0.9);
+  pointer-events: none;
+  transition:
+    opacity var(--dur-2) var(--ease),
+    transform var(--dur-3) var(--spring);
+}
+
+.totop[data-on='true'] {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.totop:active {
+  transform: scale(0.9);
+}
+
+/* Detail and login have no bottom bar, so the pill would otherwise float a
+   nav-height above the edge. */
+.app--no-nav .totop {
+  bottom: calc(var(--safe-bottom) + 18px);
+}
+
+/* Toast ------------------------------------------------------------------ */
+.toasts {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--nav-h) + var(--safe-bottom) + 20px);
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 0 var(--pad);
+  pointer-events: none;
+}
+
+.toast {
+  max-width: 100%;
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: var(--glass-elev);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  backdrop-filter: blur(20px) saturate(170%);
+  color: var(--text);
+  font-size: 13.5px;
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-3), var(--ring);
+  animation: toast-in var(--dur-3) var(--spring);
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+}
+
+/* Settings --------------------------------------------------------------- */
+
+.rows {
+  padding: 0 var(--pad);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--row-h);
+  padding: 14px;
+  border-radius: var(--r-md);
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  box-shadow: var(--ring);
+  width: 100%;
+  text-align: left;
+  font-size: 14.5px;
+  transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease);
+}
+
+@media (hover: hover) {
+  .row:not(.row--static):hover {
+    background: var(--bg-elev-2);
+    border-color: var(--line-strong);
+  }
+}
+
+.row:not(.row--static):active {
+  background: var(--bg-press);
+}
+
+.row > svg:last-child {
+  color: var(--text-faint);
+  flex: none;
+}
+
+.row__label {
+  flex: 1;
+  min-width: 0;
+}
+
+.row__value {
+  color: var(--text-faint);
+  font-size: 13px;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Inline action at the end of a row (used for "fetch the line list"). */
+.row__action {
+  flex: none;
+  height: 30px;
+  padding: 0 13px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+  transition: transform var(--dur-1) var(--spring), opacity var(--dur-1) var(--ease);
+}
+
+.row__action:active {
+  transform: scale(0.95);
+}
+
+.row__action:disabled {
+  opacity: 0.55;
+}
+
+.row__slot {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.row__sub {
+  font-size: 12px;
+  color: var(--text-faint);
+  margin-top: 2px;
+}
+
+/* The name doubles as the link to that source's catalogue, so it is a button
+   that has to look like text. */
+.row__name {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  text-align: left;
+}
+
+/* "Current source" badge in the source list. Inline with the name rather than
+   on the sub line: the sub line already carries the kind, and the one thing a
+   reader needs to see at a glance is which row the app is actually on. */
+.row__flag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  vertical-align: 1px;
+  color: #fff;
+  background: var(--accent-grad);
+}
+
+/* A switched-off source stays visible but stops competing for attention. */
+.row[data-dim='true'] .row__label {
+  opacity: 0.5;
+}
+
+/* "Recently read" row: a taller cover, a two-line title and a progress rail, so
+   the shelf shows how far in the reader is instead of only what was opened. */
+.recent {
+  padding: 10px 12px;
+  gap: 12px;
+}
+
+.recent__cover {
+  display: block;
+  width: 46px;
+  aspect-ratio: 3 / 4;
+  flex: none;
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--bg-elev-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.recent__cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.recent__name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.recent__bar {
+  display: block;
+  margin-top: 7px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--bg-press);
+  overflow: hidden;
+}
+
+.recent__bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent-grad);
+  opacity: 0.9;
+}
+
+/* The recent row opens the reader, so it is a button — and a second control
+   cannot be one inside a button. It is laid *over* the row's right padding
+   instead, so the card keeps the full column width (matching the filter box
+   above it) and the two hit areas stay separate. No chevron on these rows:
+   two glyphs at the same edge read as one target.
+   
+   This used to be a delete button. "Open detail" and "forget this entry" both
+   needed a home and the row already means "resume", so a ⋯ opens a sheet with
+   both — one extra tap to delete, but the cover stays a big resume target. */
+.recentrow {
+  position: relative;
+}
+
+.recentrow > .row {
+  width: 100%;
+  padding-right: 50px;
+}
+
+.recent__more {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--text-faint);
+  transition: color var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
+}
+
+@media (hover: hover) {
+  .recent__more:hover {
+    color: var(--text);
+    background: var(--bg-press);
+  }
+}
+
+.recent__more:active {
+  color: var(--text);
+  background: var(--bg-press);
+}
+
+/* ------------------------------------------------------------------ */
+/* Follow reminders                                                    */
+/* ------------------------------------------------------------------ */
+
+/* Status on the left, the only manual check on the right. The bar sits above
+   the rows the way `.sortbar` sits above a grid, so it reads as a toolbar and
+   not as the first row of the list. */
+.followbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 var(--pad) 12px;
+}
+
+.followbar__text {
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.followbar__act {
+  margin-left: auto;
+  height: 30px;
+  padding: 0 13px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text-dim);
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  box-shadow: var(--ring);
+  transition: color var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
+}
+
+.followbar__act:active {
+  color: var(--text);
+  background: var(--bg-press);
+}
+
+.followbar__act:disabled {
+  opacity: 0.55;
+}
+
+/* The badge takes the chevron's slot, and the row reserves room for both it
+   and the ⋯ trigger — 40 px of pill plus 44 px of button plus a gap. */
+.followrow > .row {
+  padding-right: 96px;
+}
+
+.follow__badge {
+  position: absolute;
+  right: 44px;
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: 34px;
+  height: 23px;
+  padding: 0 8px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  background: var(--accent-grad);
+  box-shadow: 0 5px 14px -7px rgba(255, 86, 54, 0.85), var(--ring);
+}
+
+/* Tab badge: a count on the shelf icon, which is the only place the app can
+   say "there is news" while the user is on another tab. The ring matches the
+   bar so the pill does not look glued to the glyph. */
+.nav__badge {
+  position: absolute;
+  top: -6px;
+  right: -13px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  background: var(--accent-grad);
+  box-shadow: 0 0 0 2px var(--bg-elev);
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--text-faint);
+}
+
+.dot--ok {
+  background: var(--ok);
+}
+
+.dot--mid {
+  background: #f0b429;
+}
+
+.dot--bad {
+  background: var(--danger);
+}
+
+/* Latency figure as a tinted pill: the number is the thing being compared, so
+   it gets colour instead of a second grey label. */
+.latency {
+  flex: none;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+  background: var(--bg-elev-2);
+}
+
+.latency--ok {
+  color: #2fbd8b;
+  background: rgba(52, 211, 153, 0.13);
+}
+
+.latency--mid {
+  color: #e0a33e;
+  background: rgba(240, 180, 41, 0.14);
+}
+
+.latency--bad {
+  color: #ff7387;
+  background: rgba(255, 84, 112, 0.14);
+}
+
+[data-theme='light'] .latency--ok {
+  color: #0d8f66;
+}
+
+[data-theme='light'] .latency--mid {
+  color: #96661c;
+}
+
+[data-theme='light'] .latency--bad {
+  color: #cf3a52;
+}
+
+/* Utility ---------------------------------------------------------------- */
+
+.px {
+  padding-left: var(--pad);
+  padding-right: var(--pad);
+}
+
+.mt-2 {
+  margin-top: 8px;
+}
+
+.mt-3 {
+  margin-top: 12px;
+}
+
+.mt-4 {
+  margin-top: 18px;
+}
+
+.mb-2 {
+  margin-bottom: 8px;
+}
+
+.muted {
+  color: var(--text-faint);
+}
+
+.small {
+  font-size: 12px;
+}
+
+.center {
+  text-align: center;
+}
+
+.row-split {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+/*
+ * Reader placeholders sit on a near-black backdrop, where the default skeleton
+ * tone is indistinguishable from a failed page. Give them their own visible
+ * shimmer so "still loading" never reads as "broken".
+ */
+.reader__page-skeleton {
+  background: linear-gradient(100deg, #171a20 30%, #2b303b 50%, #171a20 70%);
+  background-size: 240% 100%;
+  animation: shimmer 1.3s ease-in-out infinite;
+}
+
+/* ==========================================================================
+   Account: sign-in screen + identity strip
+   ========================================================================== */
+
+.accountbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: calc(100% - var(--pad) * 2);
+  margin: 0 var(--pad) 12px;
+  padding: 12px 14px;
+  border-radius: var(--r-lg);
+  background:
+    linear-gradient(120deg, var(--accent-soft), transparent 55%),
+    var(--bg-elev);
+  border: 1px solid var(--line);
+  box-shadow: var(--ring), var(--shadow-1);
+  text-align: left;
+  transition: border-color var(--dur-1) var(--ease), transform var(--dur-1) var(--spring);
+}
+
+.accountbar:active {
+  transform: scale(0.99);
+}
+
+@media (hover: hover) {
+  .accountbar:hover {
+    border-color: var(--line-strong);
+  }
+}
+
+.accountbar__avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--bg-elev-2);
+  color: var(--text-faint);
+  font-size: 16px;
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.accountbar__avatar--on {
+  background: var(--accent-grad);
+  color: #fff;
+  box-shadow: var(--accent-glow), var(--ring);
+}
+
+.accountbar__label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.accountbar__name {
+  font-size: 15px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.accountbar__sub {
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.row--static {
+  cursor: default;
+}
+
+/* A row whose control needs the full width below the label: the preload
+   setting is five options wide, and sitting it beside the copy would squeeze
+   the explanation into three lines. */
+.row--stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+
+/* Keeps the stacked row's icon and label on the same grid as every other row,
+   so the section's left edge stays straight. */
+.row__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.row__head .row__label {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The segmented control carries page margins so it can be used as a tab bar
+   straight in the page. Inside a list row `.rows` has already inset it. */
+.rows .segmented {
+  margin: 0;
+}
+
+.auth {
+  padding: 4px var(--pad) 40px;
+}
+
+.auth__head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 0 24px;
+  text-align: center;
+}
+
+.auth__mark {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  margin-bottom: 4px;
+  border-radius: 19px;
+  background: var(--accent-grad);
+  color: #fff;
+  box-shadow: 0 16px 34px -16px rgba(255, 86, 54, 0.85), var(--ring);
+}
+
+.auth__title {
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+}
+
+.auth__sub {
+  max-width: 268px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-faint);
+}
+
+.auth__form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.field__label {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.field input {
+  height: 48px;
+  padding: 0 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-elev);
+  color: var(--text);
+  font-size: 16px;
+  outline: none;
+  box-shadow: var(--ring);
+  transition: border-color var(--dur-2) var(--ease), background var(--dur-2) var(--ease),
+    box-shadow var(--dur-2) var(--ease);
+}
+
+.field input:focus {
+  border-color: var(--accent-line);
+  background: var(--bg-elev-2);
+  box-shadow: 0 0 0 3px var(--accent-soft), var(--ring);
+}
+
+.auth__error {
+  padding: 2px 2px 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--danger);
+}
+
+.auth__note {
+  margin-top: 18px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-faint);
+  text-align: center;
+}
+
+/* Full-width "expand all" footer under a long chapter list. The section__more
+   style it started from is a faint 13px link meant to sit beside a heading —
+   as a standalone action it read as disabled. */
+.list-more {
+  width: calc(100% - var(--pad) * 2);
+  margin: 10px var(--pad) 0;
+  padding: 12px 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-dim);
+  border-radius: var(--r-md);
+  background: var(--bg-elev);
+  /* Dashed, because the control does not navigate anywhere — it unfolds what
+     is already on this page. */
+  border: 1px dashed var(--line-strong);
+  transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
+}
+
+.list-more::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-left: 2px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform var(--dur-2) var(--ease);
+}
+
+.list-more[aria-expanded='true']::after {
+  transform: translateY(1px) rotate(-135deg);
+}
+
+.list-more:active {
+  background: var(--bg-press);
+  color: var(--text);
+}
+
+@media (hover: hover) {
+  .list-more:hover {
+    background: var(--bg-elev-2);
+    color: var(--text);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Offline download sheet (reader) and the download list (library)
+   -------------------------------------------------------------------------- */
+
+.dl {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 16px var(--pad) 4px;
+}
+
+.dl__name {
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.dl__meta {
+  font-size: 13px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.dl__bar {
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: var(--line-strong);
+  overflow: hidden;
+}
+
+.dl__bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width 0.25s var(--ease);
+}
+
+.dl__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px var(--pad) 2px;
+}
+
+.dl__danger {
+  color: var(--danger);
+}
+
+.dl__note {
+  padding: 8px var(--pad) calc(16px + var(--safe-bottom));
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--text-faint);
+}
+
+/* Downloaded chapters, grouped by album.
+
+   A flat list could not answer "which comic is chapter 137 from", and after
+   three series downloads it was three hundred rows deep. */
+.dgroups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dgroup__head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 var(--pad);
+}
+
+.dgroup__toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 4px;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 10px;
+}
+
+.dgroup__toggle svg {
+  flex: none;
+  color: var(--text-faint);
+}
+
+.dgroup__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.1px;
+  color: var(--text);
+}
+
+.dgroup__meta {
+  flex: none;
+  margin-left: auto;
+  padding-left: 8px;
+  font-size: 11.5px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.dgroup__del {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+
+.dgroup__del:active {
+  background: var(--bg-press);
+  color: var(--danger);
+}
+
+/* The rows already carry the screen padding (`.dload`); the column padding
+   would indent them a second time under the group heading. */
+.dgroup .rows {
+  padding: 0;
+}
+
+/* One downloaded chapter in the library list. */
+.dload {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px var(--pad);
+  text-align: left;
+}
+
+.dload__thumb {
+  width: 40px;
+  aspect-ratio: 3 / 4;
+  flex: none;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--bg-elev-2);
+}
+
+.dload__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.dload__body {
+  min-width: 0;
+  flex: 1;
+}
+
+.dload__name {
+  font-size: 14px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dload__meta {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.dload__bar {
+  height: 3px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: var(--line-strong);
+  overflow: hidden;
+}
+
+.dload__bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.25s var(--ease);
+}
+
+.dload__del {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--text-faint);
+}
+
+.dload__del:active {
+  background: var(--bg-press);
+  color: var(--danger);
+}
+
+.download-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 var(--pad) 10px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.download-summary__act {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  padding: 2px 0;
+}
+
+/* The copies the reader makes on its own. Same row shape as the summary above,
+   but below the list and set off by a rule, so it reads as a footnote about
+   disk usage rather than a second list of things to manage. */
+.download-summary--auto {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+/* Resume, on the rows whose download stopped short. A play glyph rather than a
+   download arrow: the pages already here are not fetched again, so this
+   continues a task instead of starting one. */
+.dload__act {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--accent);
+  background: var(--accent-soft);
+  transition: transform var(--dur-1) var(--ease);
+}
+
+.dload__act:active {
+  transform: scale(0.92);
+}
+
+.dload__open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+}
+
+.dload__thumb {
+  display: block;
+  width: 40px;
+  aspect-ratio: 3 / 4;
+  flex: none;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--bg-elev-2);
+}
+
+.dload__body {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.dload__bar {
+  display: block;
+}
+
+/* Offline notice, pinned under the status bar. */
+.offline-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: none;
+  padding: 7px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--warn);
+  background-color: var(--warn-bg);
+  background-image: linear-gradient(90deg, rgba(232, 176, 86, 0.2), rgba(232, 176, 86, 0) 58%);
+  border-bottom: 1px solid var(--warn-line);
+  animation: page-in var(--dur-2) var(--ease) both;
+}
+
+/* ==========================================================================
+   Desktop layout
+   
+   The phone layout is the baseline: bottom tab bar, edge-to-edge cards, and
+   pages stretched to the full window width. Past tablet width that reads as
+   "everything is tiny and far apart", so this block turns the shell into a
+   sidebar + content layout and gives the cards real size.
+   ========================================================================== */
+
+@media (min-width: 900px) {
+  :root {
+    --pad: 28px;
+  }
+
+  .app {
+    flex-direction: row;
+    padding-top: 0;
+  }
+
+  .app__body {
+    order: 2;
+    flex: 1;
+    min-width: 0;
+    padding-bottom: 28px;
+  }
+
+  /* A phone layout stretched to 1900 px reads as a web page, not an app.
+     Cap the column and let it centre once the window gets wider than that. */
+  .page {
+    width: 100%;
+    max-width: 1240px;
+    margin: 0 auto;
+  }
+
+  /* One chapter per 1000 px row is mostly empty bar; two columns keep the list
+     compact and the whole series visible without scrolling as far. */
+  .list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* A download row stretched to the full column is a 40 px thumbnail on the
+     left and its delete button 700 px away on the right. The eye stops
+     following a row well before that. */
+  .download-summary,
+  .dgroups {
+    max-width: 760px;
+  }
+
+  /* The bottom tab bar becomes a persistent left rail. */
+  .nav {
+    order: 1;
+    position: sticky;
+    top: 0;
+    left: auto;
+    right: auto;
+    bottom: auto;
+    width: 216px;
+    height: 100vh;
+    flex: none;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 3px;
+    padding: 20px 12px;
+    border-top: 0;
+    border-right: 1px solid var(--line);
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .nav__brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 2px 12px 22px;
+  }
+
+  .nav__brand .brand__mark {
+    width: 30px;
+    height: 30px;
+    border-radius: 10px;
+  }
+
+  .nav__brand .brand__name {
+    font-size: 21px;
+  }
+
+  .nav button {
+    flex: none;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 11px;
+    height: 46px;
+    padding: 0 12px;
+    border-radius: 12px;
+    font-size: 14px;
+    transition:
+      background var(--dur-1) var(--ease),
+      color var(--dur-1) var(--ease);
+  }
+
+  @media (hover: hover) {
+    .nav button:hover {
+      background: var(--bg-elev);
+      color: var(--text);
+    }
+  }
+
+  /* The current tab is tinted rather than filled: a solid block in a rail
+     this narrow reads as a button you are supposed to press again. */
+  .nav button[aria-current='page'] {
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+    box-shadow: inset 0 0 0 1px var(--accent-line);
+  }
+
+  .nav__pill {
+    display: none;
+  }
+
+  .nav__label {
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  /* Cards get room to breathe instead of six postage stamps per row. */
+  .grid {
+    grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
+    gap: 22px 18px;
+  }
+
+  .grid--wide {
+    grid-template-columns: repeat(auto-fill, minmax(228px, 1fr));
+  }
+
+  .rail .card {
+    width: 176px;
+  }
+
+  /* Bigger box, bigger type: 12.5 px under a 176 px cover read as a caption. */
+  .card__title {
+    font-size: 13.5px;
+    margin-top: 9px;
+  }
+
+  .card__meta {
+    font-size: 11.5px;
+  }
+
+  .rail {
+    gap: 14px;
+  }
+
+  .section {
+    margin-bottom: 30px;
+  }
+
+  .section__title {
+    font-size: 17px;
+  }
+
+  .topbar {
+    padding: 14px var(--pad) 12px;
+  }
+
+  /* The rail already carries the wordmark; a second one directly beside it is
+     just noise. The icon buttons keep their place on the right. */
+  .topbar > .brand {
+    display: none;
+  }
+
+  .topbar > .iconbtn:first-of-type {
+    margin-left: auto;
+  }
+
+  .segmented {
+    max-width: 420px;
+  }
+
+  .featured {
+    height: 216px;
+    padding: 18px;
+    gap: 18px;
+    margin-bottom: 30px;
+  }
+
+  /* Poster layout: the thumbnail goes away, the artwork itself moves to the
+     right edge and fades into the dark panel under the copy. */
+  .featured__poster {
+    display: block;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    width: 44%;
+    background-size: cover;
+    background-position: 50% 16%;
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.55) 34%, #000 72%);
+    mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.55) 34%, #000 72%);
+  }
+
+  .featured {
+    align-items: center;
+  }
+
+  .featured__cover {
+    display: none;
+  }
+
+  .featured__body {
+    max-width: 60%;
+    padding-left: 6px;
+  }
+
+  .featured__title {
+    font-size: 22px;
+    -webkit-line-clamp: 2;
+  }
+
+  .featured__meta {
+    font-size: 12.5px;
+  }
+
+  .iconbtn:hover {
+    background: var(--bg-elev-2);
+    color: var(--text);
+  }
+
+  .actions .btn {
+    max-width: 420px;
+  }
+
+  /* Rails overflow on purpose; fading the cut edge says "there is more"
+     instead of "the layout broke". */
+  .rail {
+    -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 48px), transparent 100%);
+    mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 48px), transparent 100%);
+  }
+
+  .topbar__title {
+    font-size: 21px;
+  }
+
+  /* ---- Detail: identity column + reading column ---------------------- */
+
+  .detail {
+    display: grid;
+    grid-template-columns: 320px minmax(0, 1fr);
+    gap: 30px;
+    padding: 4px var(--pad) 0;
+    align-items: start;
+  }
+
+  .detail__side {
+    --cover-w: 208px;
+    position: sticky;
+    top: 68px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+  }
+
+  /* Vertical identity card: cover, title, author, stats, button. */
+  .detail__side .hero {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 0;
+  }
+
+  .detail__side .hero__cover {
+    width: 100%;
+    max-width: var(--cover-w);
+  }
+
+  /* In the side card the glow belongs to the cover, so it is sized from the
+     cover and fades out on all four sides. A column-wide box plus a top-to-
+     bottom mask could only guess where the hero ends: the cover is 208×277 in
+     a 320-wide column, so the leftover 112px and the space under the cover both
+     picked up colour that had nothing to do with the artwork. */
+  .detail__side .hero__glow {
+    --glow-pad: calc(var(--cover-w) * 0.16);
+    top: calc(var(--glow-pad) * -1);
+    bottom: auto;
+    left: calc(var(--glow-pad) * -1);
+    right: auto;
+    width: calc(var(--cover-w) + var(--glow-pad) * 2);
+    height: calc(var(--cover-w) * 4 / 3 + var(--glow-pad) * 2);
+    opacity: 0.5;
+    -webkit-mask-image: radial-gradient(ellipse closest-side at 50% 50%, #000 24%, rgba(0, 0, 0, 0.42) 64%, transparent 100%);
+    mask-image: radial-gradient(ellipse closest-side at 50% 50%, #000 24%, rgba(0, 0, 0, 0.42) 64%, transparent 100%);
+  }
+
+  .detail__side .hero__info {
+    width: 100%;
+    gap: 8px;
+  }
+
+  .detail__side .hero__title {
+    font-size: 21px;
+    -webkit-line-clamp: 3;
+  }
+
+  .detail__side .actions {
+    padding: 0;
+  }
+
+  .detail__side .actions .btn {
+    max-width: none;
+  }
+
+  .detail__side .chips {
+    padding: 0;
+  }
+
+  .detail__main {
+    min-width: 0;
+  }
+
+  /* The reading column owns its own inset; the page-level padding is on the
+     grid container, so nested blocks drop theirs. */
+  .detail__main .desc-wrap,
+  .detail__main .list,
+  .detail__main .section__head,
+  .detail__main .rail {
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .detail__main .desc {
+    max-width: 72ch;
+  }
+
+  .detail__main .list-more {
+    width: 100%;
+    margin-left: 0;
+    margin-right: 0;
+  }
+
+  .hero {
+    padding: 26px var(--pad) 20px;
+    gap: 22px;
+  }
+
+  .hero__cover {
+    width: 156px;
+  }
+
+  .hero__title {
+    font-size: 22px;
+    -webkit-line-clamp: 2;
+  }
+
+  .hero__stats {
+    font-size: 12px;
+  }
+
+  /* Sheets read better as a centred card than a full-width strip. */
+  .sheet {
+    align-items: center;
+    justify-content: center;
+  }
+
+  .sheet__panel {
+    width: min(560px, 92vw);
+    max-height: 80vh;
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-3), 0 0 0 1px var(--line);
+  }
+
+  .sheet__grabber {
+    display: none;
+  }
+
+  /*
+   * The caption already costs 32 px above the reader, and the reader's own bar
+   * was another 8 + 40 + 8 for three buttons and a title: 88 px of chrome on a
+   * screen that is supposed to be a picture. Taking the bar to 44 and the
+   * column's top inset with it gives 12 px back, and no tap target drops below
+   * 36 px.
+   */
+  .reader {
+    --reader-top-h: 44px;
+  }
+
+  .reader__top {
+    padding: 4px var(--pad);
+  }
+
+  .reader__top .iconbtn {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+  }
+
+  /* Reader: one column, pages sized by their own ratio.
+     Width is fixed for every page — the reading column, capped by the window.
+     Height comes from the inline `aspect-ratio`, so the box ends exactly where
+     the artwork ends and consecutive pages butt against each other.
+
+     Anything that makes the width depend on the page's shape has to go. An
+     earlier version also capped the width at `100vh * ratio` (the width that
+     makes the page exactly one screen tall); that kept every page on one
+     screen, but a chapter mixes portrait pages with landscape spreads, so
+     the same chapter rendered as a 470 px page followed by a 750 px one —
+     a ragged column that reads as a layout bug. Sizing from height is gone:
+     tall pages simply scroll, which the paging code already accounts for
+     because it steps by screen, not by page.
+
+     Both axes are explicit on purpose: an inline `aspect-ratio` only applies
+     when one axis is `auto`, so `height: auto` here is what lets the ratio
+     do the work. */
+  .reader__page {
+    /* The zoom multiplier is inside the min() because the column is capped at
+       --reader-col on a wide window: without it, zooming a 1600 px window
+       would stop at 900 px wide and look like nothing happened. */
+    width: min(calc(var(--reader-col) * var(--zoom, 1)), 100%) !important;
+    height: auto !important;
+    min-height: 0;
+    display: block;
+    margin: 0 auto;
+    background: #000;
+    overflow: hidden;
+  }
+
+  /* The box shares the page's ratio, so this is a 1:1 fit rather than a
+     letterbox. No `max-height` here: capping the image while the box keeps
+     its width would letterbox it again, which is the same ragged column by
+     another route. */
+  .reader__page > img,
+  .reader__page > canvas {
+    width: 100% !important;
+    height: 100% !important;
+    max-width: 100%;
+    max-height: none;
+    object-fit: contain;
+    object-position: center;
+  }
+
+  .reader__end {
+    margin-bottom: 28px;
+  }
+}
+
+/* Palette cross-fade ----------------------------------------------------- */
+
+/*
+ * Applied for one beat while the theme flips (`toggleTheme` adds the class and
+ * removes it 280 ms later).
+ *
+ * Swapping twenty CSS variables lands on a single frame: every surface changes
+ * colour at once, which reads as a glitch rather than a switch. The property
+ * list is explicit — `transition: all` would animate layout offsets too, and a
+ * permanent rule would soften every hover and press in the app.
+ */
+html.theme-fade,
+html.theme-fade *,
+html.theme-fade *::before,
+html.theme-fade *::after {
+  transition:
+    background-color 0.24s ease,
+    border-color 0.24s ease,
+    color 0.24s ease,
+    box-shadow 0.24s ease,
+    fill 0.24s ease,
+    stroke 0.24s ease,
+    outline-color 0.24s ease !important;
+}
+
+/* ==========================================================================
+   Motion budget
+
+   Every transition above is decoration; none of it carries meaning. A reader
+   who asks the system for less motion gets the states without the travel.
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .skeleton {
+    animation: none !important;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Source settings
+   -------------------------------------------------------------------------- */
+
+/*
+ * A stacked form of four inputs. The row style is reused for the list below
+ * it, so the section reads as one block: fields while adding, rows the rest of
+ * the time.
+ */
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 0 10px;
+}
+
+.field {
+  height: 46px;
+  padding: 0 14px;
+  border-radius: var(--r-md);
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-size: 14.5px;
+  width: 100%;
+}
+
+.field::placeholder {
+  color: var(--text-faint);
+}
+
+.field:focus {
+  outline: none;
+  border-color: var(--accent-line);
+}
+
+.chip--danger {
+  color: var(--danger);
+}

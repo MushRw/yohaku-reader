@@ -1,0 +1,125 @@
+# 脚本图源格式（`.ysrc`）
+
+一个图源就是**一个文件**。用户在图源设置里点「导入文件」选中它，App 校验后存到本机，
+之后它和内置源、OPDS 书库在图源列表里是同一种东西：可切换、可停用、可删除。
+
+装完之后 App 本身是空的（只剩自己带的那个内置源），用哪个源由用户自己导入。
+
+## 打包
+
+```
+examples/demo/
+├── manifest.json     必填
+├── main.js           必填
+├── icon.png          可选（也可以是 icon.jpg / icon.webp）
+└── README.md         可选，导入前展示
+```
+
+```bash
+node scripts/pack-source.mjs examples/demo out/demo.ysrc
+```
+
+打包产物是一个 zip，文件名后缀 `.ysrc`。用 `unzip -l` 能直接看清里面有什么。
+
+## manifest.json
+
+```json
+{
+  "format": 1,
+  "id": "demo",
+  "name": "示例源",
+  "version": "1.0.0",
+  "description": "一句话说明",
+  "author": "you",
+  "hosts": ["api.example.com", "*.img.example.com"],
+  "imageHosts": ["*.img.example.com"],
+  "caps": { "latest": true, "search": true }
+}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `format` | 固定 `1`。格式改到不兼容时才会加 |
+| `id` | `[a-z0-9_-]{1,32}`，永久不变。书架、进度、下载都按它存 |
+| `name` | 显示名，≤40 字 |
+| `version` | 作者自己的版本号，随便写，用来区分更新 |
+| `hosts` | **网络白名单**，脚本只能请求这里列出的主机 |
+| `imageHosts` | 只给图片用的白名单，省略时等于 `hosts` |
+| `caps` | 声明哪些方法有意义，见下表 |
+
+`hosts` 里的写法：完整主机名，或 `*.example.com`（只匹配**一级**子域，
+`a.b.example.com` 不匹配）。带协议、端口、路径都会在导入时被拒。
+
+未知字段会被拒绝而不是忽略——它们几乎总是拼写错误（`cap` 写成 `caps`），
+静默忽略的结果是「源能装、但永远请求不到自己的接口」。
+
+### caps
+
+| 标志 | 为真时 App 会 |
+|---|---|
+| `latest` | 首页显示「最新」列表 |
+| `search` | 显示搜索页与首页放大镜 |
+| `popular` + `categories` | 发现页显示分类浏览 |
+| `weekly` | 发现页显示周榜 |
+| `random` | 发现页显示「随便看看」 |
+| `promote` | 首页显示「推荐」位 |
+| `hotTags` | 搜索页显示热门词 |
+
+没声明的能力，对应的入口不会出现；声明了却没实现，调用时会报「没有实现 xxx」。
+
+## main.js
+
+整个文件求值的结果必须是源对象：
+
+```js
+({
+  async latest(req) { /* … */ },
+  // …
+});
+```
+
+最后一行是**表达式**，不是 `module.exports`，也不是 `export default`：沙箱里没有模块加载器，
+ES module 的解析器只会多一个可以出错的入口，而这里唯一要做的事就是把对象交出来。
+
+### 可以用的东西
+
+沙箱里没有 `window`、`document`、`fetch`、`localStorage`、`require`。
+全部外界能力只有这些：
+
+| API | 说明 |
+|---|---|
+| `yohaku.http(url, { method, headers, body, binary })` | 返回 `{ status, headers, body }`；`binary: true` 时 `body` 是 base64。只能访问 `hosts` 里的主机 |
+| `yohaku.crypto.md5(s)` | 十六进制 md5 |
+| `yohaku.crypto.aesEcbDecrypt(base64, key)` | AES-ECB 解密，返回 UTF-8 字符串 |
+| `yohaku.crypto.base64Decode(s)` / `base64Encode(s)` | 二进制串（一个字符一个字节）与 base64 互转 |
+| `yohaku.now()` | 毫秒时间戳 |
+| `yohaku.sleep(ms)` | 定时，可以 `await` |
+| `yohaku.log(...)` | 写进这个源的诊断日志 |
+
+参数和返回值都经过 JSON，所以只能传纯数据。
+
+### 必须实现的方法
+
+按 `caps` 决定哪些是必须的：
+
+```
+latest(req)         -> { items, total?, next? }
+search(q, req, o)   -> { items, total?, next? }
+popular(req, o)     -> { items, total?, next? }
+album(id)           -> 详情对象（至少有 id）
+chapters(albumId)   -> [{ id, name }]
+pages(chapterId)    -> { payload: { id, name, scramble_id, images: [{ page, image }] }, headers? }
+cover(item, slot)   -> [封面 URL]   ← 同步
+```
+
+`req` 是 `{ index, cursor }`。`index` 从 1 开始；`cursor` 是上一页返回的 `next`，
+怎么用完全由源决定（页码、offset、不透明的 token 都行）。
+
+`next` 返回 `undefined` 就是「没有下一页」。**不要在 `index > 1` 且拿不到游标时回落成第一页**，
+那会让列表无限循环。
+
+`pages()` 里的图片地址必须落在 `hosts`/`imageHosts` 里（`blob:` 与 `data:` 放行），
+否则整次调用报错——这条是为了让 manifest 的声明对得上实际行为。
+
+`cover()` 是同步的，但脚本在 VM 另一侧，所以第一次调用返回空数组、卡片先画占位图，
+地址到达后自动补上。

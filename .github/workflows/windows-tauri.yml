@@ -1,0 +1,131 @@
+name: Build Windows (Tauri)
+
+# Small Windows build: Tauri uses the WebView2 runtime that ships with Windows
+# 10/11 instead of bundling Chromium, so the installer is a few MB rather than
+# ~90 MB. Rust is preinstalled on the GitHub Windows runner.
+#
+# Outputs two things:
+#   - Yohaku-Setup-*.exe : NSIS installer, installs for the current user
+#   - Yohaku.exe         : single portable executable, no installation
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/desktop-tauri/**'
+      - 'packages/app/src/**'
+      - 'packages/app/index.html'
+      - 'packages/app/public/**'
+      - 'packages/app/resources/**'
+      - 'packages/app/vite.config.ts'
+      # The release number lives here, and scripts/sync-version.mjs is what
+      # carries it to the shells — a change to either must rebuild them.
+      - 'packages/app/package.json'
+      - 'scripts/**'
+      - 'packages/site-api/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/windows-tauri.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/desktop-tauri/src-tauri -> target
+
+      # `site.ts` is git-ignored, so a fresh checkout has no site identity and
+      # the build silently falls back to the stub profile — an exe that starts
+      # up, draws the UI and fails every single request. Must run before
+      # `npm ci`, because its postinstall would create the stub first and
+      # `ensure-site.mjs` never overwrites an existing file.
+      - name: Write site profile
+        env:
+          SITE_PROFILE_B64: ${{ secrets.SITE_PROFILE_B64 }}
+        run: node packages/site-api/scripts/write-site.mjs
+
+      - name: Install web dependencies
+        run: npm ci
+
+      - name: Build web bundle
+        run: npm run build
+
+      - name: Assert bundle carries the real site profile
+        run: node packages/site-api/scripts/check-bundle.mjs
+
+      # All three shells read their version from `packages/app/package.json` via
+      # scripts/sync-version.mjs. A stale copy here is how the desktop stayed at
+      # 1.0.0 while Android shipped 2.6.1 — fail the build instead.
+      - name: Assert version strings agree
+        run: npm run version:check
+
+      - name: Stage web assets
+        shell: pwsh
+        run: |
+          $dest = "packages/desktop-tauri/web"
+          if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
+          Copy-Item -Recurse "packages/app/dist" $dest
+          Get-ChildItem $dest | Measure-Object | ForEach-Object { Write-Host "staged entries: $($_.Count)" }
+
+      - name: Install Tauri CLI
+        working-directory: packages/desktop-tauri
+        run: npm install --no-audit --no-fund
+
+      - name: Generate icons
+        working-directory: packages/desktop-tauri
+        run: npx tauri icon app-icon.png
+
+      - name: Build app and installer
+        working-directory: packages/desktop-tauri
+        run: npx tauri build --bundles nsis
+
+      - name: Report sizes
+        shell: pwsh
+        run: |
+          $target = "packages/desktop-tauri/src-tauri/target/release"
+          Get-ChildItem "$target/Yohaku.exe", "$target/bundle/nsis/*.exe" -ErrorAction SilentlyContinue |
+            ForEach-Object { "{0,-56} {1,8:N2} MB" -f $_.Name, ($_.Length / 1MB) | Write-Host }
+
+      - name: Publish installer to the builds release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $target = "packages/desktop-tauri/src-tauri/target/release"
+          $out = Join-Path $env:RUNNER_TEMP "dist"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          # Fixed asset names: the version lives inside the file, so a push
+          # overwrites the old copy instead of adding another one.
+          Copy-Item "$target/bundle/nsis/*.exe" (Join-Path $out "Yohaku-windows-setup.exe")
+          Copy-Item "$target/Yohaku.exe" (Join-Path $out "Yohaku.exe")
+          # Release assets sit outside the Actions storage allowance, unlike
+          # artifacts, which shared a 500 MB pool with Packages.
+          gh release view builds *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create builds --prerelease --title "Latest builds" `
+              --notes "Newest package per platform. Overwritten on every push to main." `
+              --target main *> $null
+          }
+          $files = Get-ChildItem $out -File | ForEach-Object { $_.FullName }
+          gh release upload builds @files --clobber
+          if ($LASTEXITCODE -ne 0) { exit 1 }

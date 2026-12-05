@@ -1,0 +1,53 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+packages/*/dist/
+packages/app/ios/App/build/
+packages/app/ios/DerivedData/
+packages/app/Payload/
+
+# Desktop shell: `web/` is a copy of packages/app/dist staged at build time,
+# `release/` is whatever electron-builder produced.
+packages/desktop/web/
+packages/desktop/release/
+
+# Local build scratch (screenshots, probe scripts, decompiled APK parts)
+.build/
+
+# Android packaging inputs/outputs — not needed for the iOS build and far too
+# large for a repo (original.apk alone is 28 MB).
+*.apk
+*.ipa
+*.jar
+# ...except the Gradle wrapper, which is part of the build tooling
+!packages/app/android/gradle/wrapper/gradle-wrapper.jar
+
+# Decompiled / vendored copy of the original app: third-party code, kept
+# locally only.
+.src/
+.src2112/
+v2112/
+
+# Deployment profile: the real hosts and salts. Generated from
+# `site.example.ts` on install and never committed — this is the one file that
+# must stay private for the rest of the tree to be publishable.
+packages/site-api/src/site.ts
+
+# Editor / OS noise
+.DS_Store
+Thumbs.db
+*.log
+
+# Delivered installers (built by CI, never source)
+*.exe
+
+# Agent workspace notes
+.workbuddy/
+
+# 手动归档的构建产物（CI 可在 Actions 页面重新下载）
+/release/
+
+# Packed source packages produced by scripts/pack-source.mjs
+out/

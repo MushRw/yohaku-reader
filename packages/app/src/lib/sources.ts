@@ -1,0 +1,188 @@
+/**
+ * Sources the app knows about, and their lifecycle.
+ *
+ * The built-in source is constructed in `api.ts` (it needs the site client)
+ * and registered here, because this module is also the one that runs at boot
+ * and reads the user's list. Everything else lives as a small JSON list and is
+ * instantiated at boot. Keeping the list flat (id, kind, url, credentials)
+ * means a future script source is one more `kind` rather than a second storage
+ * format.
+ *
+ * Registered is not the same as enabled: switching a source off leaves it in
+ * the registry so that history, follows and downloads that point at it still
+ * resolve. `active.ts` owns what is selected and what is switched off.
+ *
+ * Credentials are stored on the device in plain text. That is acceptable for a
+ * LAN library behind basic auth and unacceptable for anything else — which is
+ * exactly the trade-off a self-hosted reader makes, and the settings screen
+ * says so.
+ */
+
+import {
+  ScriptSource,
+  createOpdsSource,
+  getSource,
+  registerSource,
+  unregisterSource,
+} from '@yohaku/source';
+import { siteSource } from './api';
+import { createScriptHost } from './script-host';
+import { listPackages, removePackage, installFile, type StoredPackage } from './script-files';
+import { noteCoverReady } from './source';
+
+export interface StoredSource {
+  id: string;
+  kind: 'opds';
+  name: string;
+  url: string;
+  user?: string;
+  password?: string;
+}
+
+const KEY = 'yohaku.sources';
+
+export function readStoredSources(): StoredSource[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (row): row is StoredSource =>
+        Boolean(row) &&
+        typeof row === 'object' &&
+        typeof (row as StoredSource).id === 'string' &&
+        typeof (row as StoredSource).url === 'string',
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredSources(list: StoredSource[]): void {
+  try {
+    if (list.length === 0) localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, JSON.stringify(list));
+  } catch {
+    /* storage disabled: the source still works for this session */
+  }
+  window.dispatchEvent(new Event('yohaku:sources'));
+}
+
+/** Url-safe id from a display name; two libraries called "书库" get _2, _3. */
+export function makeSourceId(name: string, taken: string[]): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  const base = `opds_${slug || 'library'}`.slice(0, 32);
+  if (!taken.includes(base)) return base;
+  let n = 2;
+  while (taken.includes(`${base}_${n}`)) n += 1;
+  return `${base}_${n}`;
+}
+
+function instantiate(config: StoredSource): void {
+  const existing = getSource(config.id);
+  if (existing) unregisterSource(config.id);
+  registerSource(
+    createOpdsSource({
+      id: config.id,
+      name: config.name,
+      url: config.url,
+      user: config.user,
+      password: config.password,
+    }),
+  );
+}
+
+/** Register the built-in source and every stored one. Idempotent; runs at boot. */
+export function bootSources(): void {
+  /* The built-in source has no storage entry of its own — it is whatever the
+     app was built with. Registered unconditionally, switched off by the deny
+     list in `active.ts` if that is what the user chose. */
+  if (!getSource(siteSource.id)) registerSource(siteSource);
+  for (const config of readStoredSources()) instantiate(config);
+}
+
+export function addOpdsSource(input: {
+  name: string;
+  url: string;
+  user?: string;
+  password?: string;
+}): StoredSource {
+  const list = readStoredSources();
+  const id = makeSourceId(
+    input.name,
+    list.map((row) => row.id),
+  );
+  const config: StoredSource = {
+    id,
+    kind: 'opds',
+    name: input.name.trim() || '书库',
+    url: input.url.trim(),
+    user: input.user?.trim() || undefined,
+    password: input.password || undefined,
+  };
+  writeStoredSources([...list, config]);
+  instantiate(config);
+  return config;
+}
+
+export function removeStoredSource(id: string): void {
+  writeStoredSources(readStoredSources().filter((row) => row.id !== id));
+  unregisterSource(id);
+}
+
+bootSources();
+
+/* ------------------------------------------------------------------ */
+/* Script sources                                                      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Packages live in IndexedDB, which is asynchronous, while `bootSources` runs
+ * at module load. Rather than make every screen wait, scripts register when
+ * they arrive and announce it: `active.ts` listens for `yohaku:sources`, so an
+ * install whose selected source is a script lands on it a beat after first
+ * paint instead of showing the wrong library.
+ */
+function registerScript(row: StoredPackage): ScriptSource {
+  const existing = getSource(row.id);
+  if (existing) unregisterSource(row.id);
+
+  const source = new ScriptSource({
+    manifest: row.manifest,
+    code: row.code,
+    host: createScriptHost(row.id),
+  });
+  /* Covers land after the card has painted; the key matches `coverKey()`. */
+  source.onCover((id) => noteCoverReady(`${row.id}:${id}`));
+  registerSource(source);
+  return source;
+}
+
+/** Load every installed package. Safe to call twice. */
+export async function bootScriptSources(): Promise<void> {
+  const rows = await listPackages();
+  if (rows.length === 0) return;
+  for (const row of rows) registerScript(row);
+  window.dispatchEvent(new Event('yohaku:sources'));
+}
+
+/** Import a `.ysrc` the user picked. Throws `ManifestError` on a bad file. */
+export async function installScriptSource(file: File): Promise<StoredPackage> {
+  const row = await installFile(file);
+  registerScript(row);
+  window.dispatchEvent(new Event('yohaku:sources'));
+  return row;
+}
+
+export async function removeScriptSource(id: string): Promise<void> {
+  await removePackage(id);
+  const existing = getSource(id);
+  if (existing && existing.kind === 'script') {
+    (existing as ScriptSource).dispose();
+    unregisterSource(id);
+  }
+  window.dispatchEvent(new Event('yohaku:sources'));
+  window.dispatchEvent(new Event('yohaku:active'));
+}

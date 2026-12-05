@@ -1,0 +1,268 @@
+name: Build Linux
+
+# Tauri shell for Linux, same binary target as the Windows one — it reuses the
+# system WebKitGTK instead of bundling a browser.
+#
+# Outputs two things:
+#   - Yohaku_*.deb      : Debian/Ubuntu package, installs dependencies itself
+#   - Yohaku_*.AppImage : single portable file, runs on any recent distro
+#
+# Pinned to ubuntu-22.04 on purpose: the binary links against the glibc of the
+# machine that builds it, and 22.04 (glibc 2.35) still runs on anything from
+# 22.04 upward. `ubuntu-latest` is 24.04 and produces a binary that refuses to
+# start on older distros.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/desktop-tauri/**'
+      - 'packages/app/src/**'
+      - 'packages/app/index.html'
+      - 'packages/app/public/**'
+      - 'packages/app/resources/**'
+      - 'packages/app/vite.config.ts'
+      # The release number lives here, and scripts/sync-version.mjs is what
+      # carries it to the shells — a change to either must rebuild them.
+      - 'packages/app/package.json'
+      - 'scripts/**'
+      - 'packages/site-api/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/linux.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/desktop-tauri/src-tauri -> target
+
+      # WebKitGTK + GTK are what the webview runs on, libssl is for reqwest's
+      # native-tls backend, and the AppImage bundler shells out to linuxdeploy,
+      # which wants `file` and `patchelf`.
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libssl-dev \
+            patchelf \
+            file \
+            xvfb \
+            desktop-file-utils
+
+      # See windows-tauri.yml: without this the package ships the stub profile
+      # and cannot reach any server. Runs before `npm ci` on purpose, because
+      # its postinstall would create the stub first and `ensure-site.mjs` never
+      # overwrites an existing file.
+      - name: Write site profile
+        env:
+          SITE_PROFILE_B64: ${{ secrets.SITE_PROFILE_B64 }}
+        run: node packages/site-api/scripts/write-site.mjs
+
+      - name: Install web dependencies
+        run: npm ci
+
+      - name: Build web bundle
+        run: npm run build
+
+      - name: Assert bundle carries the real site profile
+        run: node packages/site-api/scripts/check-bundle.mjs
+
+      # All three shells read their version from `packages/app/package.json` via
+      # scripts/sync-version.mjs. A stale copy here is how the desktop stayed at
+      # 1.0.0 while Android shipped 2.6.1 — fail the build instead.
+      - name: Assert version strings agree
+        run: npm run version:check
+
+      - name: Stage web assets
+        run: |
+          rm -rf packages/desktop-tauri/web
+          cp -r packages/app/dist packages/desktop-tauri/web
+          echo "staged entries: $(find packages/desktop-tauri/web -type f | wc -l)"
+
+      - name: Install Tauri CLI
+        working-directory: packages/desktop-tauri
+        run: npm install --no-audit --no-fund
+
+      - name: Generate icons
+        working-directory: packages/desktop-tauri
+        run: npx tauri icon app-icon.png
+
+      # tauri.conf.json pins `bundle.targets` to `nsis` for the Windows job;
+      # the CLI flag overrides it here rather than forking the config.
+      - name: Build app and packages
+        working-directory: packages/desktop-tauri
+        run: npx tauri build --bundles deb,appimage
+
+      - name: Report sizes
+        run: |
+          target="packages/desktop-tauri/src-tauri/target/release"
+          ls -lh "$target/yohaku"
+          find "$target/bundle" -name '*.deb' -o -name '*.AppImage' | while read -r f; do
+            printf '%-56s %8s\n' "$(basename "$f")" "$(du -h "$f" | cut -f1)"
+          done
+          echo "--- deb metadata ---"
+          dpkg-deb -f "$(find "$target/bundle/deb" -name '*.deb' | head -1)" Package Version Depends | sed 's/,/\n  /g'
+
+      # The AppImage bundles WebKitGTK, which is ~75 of its 79 MB even though
+      # every desktop distro already ships webkit2gtk-4.1. This tarball is for
+      # those users: the bare 4.4 MB binary, no runtime inside.
+      - name: Package portable tarball
+        run: |
+          target="packages/desktop-tauri/src-tauri/target/release"
+          name="Yohaku-${GITHUB_SHA::7}-linux-x86_64"
+          mkdir -p "packages/desktop-tauri/$name"
+          cp "$target/yohaku" "packages/desktop-tauri/$name/"
+          cp packages/desktop-tauri/app-icon.png "packages/desktop-tauri/$name/icon.png"
+          # Built with echo rather than a heredoc: the heredoc body would have
+          # to be indented to stay inside this YAML block scalar, and that
+          # indentation would end up in the file it writes.
+          {
+            echo 'Yohaku (Linux, x86_64)'
+            echo
+            echo 'Runs with the WebKitGTK your distribution already provides:'
+            echo
+            echo '  Debian/Ubuntu : sudo apt install libwebkit2gtk-4.1-0'
+            echo '  Fedora        : sudo dnf install webkit2gtk4.1'
+            echo '  Arch          : sudo pacman -S webkit2gtk-4.1'
+            echo
+            echo 'Then: chmod +x yohaku && ./yohaku'
+            echo
+            echo 'Prefer a package? Use the .deb from the same build, or the'
+            echo '.AppImage, which carries its own WebKit and needs nothing'
+            echo 'installed.'
+          } > "packages/desktop-tauri/$name/README.txt"
+          tar -czf "packages/desktop-tauri/$name.tar.gz" -C packages/desktop-tauri "$name"
+          du -h "packages/desktop-tauri/$name.tar.gz"
+
+      # The deb is the one people install, so what matters is that it lands in
+      # the menu and starts from there — not that a binary in target/release
+      # happens to run. Everything below works on the installed package.
+      - name: Inspect the deb
+        run: |
+          set -e
+          deb=$(find packages/desktop-tauri/src-tauri/target/release/bundle/deb -name '*.deb' | head -1)
+          # Unpack rather than parse `dpkg-deb -c`: the listing's leading `./`
+          # comes and goes between dpkg versions, and tar member names vary the
+          # same way. A real tree cannot be misread.
+          root=$(mktemp -d)
+          dpkg-deb -x "$deb" "$root"
+
+          echo "--- payload ($(basename "$deb")) ---"
+          (cd "$root" && find . -type f | sort)
+          echo "--- control ---"
+          dpkg-deb -f "$deb"
+          echo "--- desktop entry ---"
+          cat "$root"/usr/share/applications/*.desktop
+
+          # A package with no menu entry or no icon is installed but unreachable,
+          # which is worse than one that does not build.
+          test -x "$root/usr/bin/yohaku" || { echo "missing /usr/bin/yohaku"; exit 1; }
+          test -n "$(find "$root/usr/share/applications" -name '*.desktop')" \
+            || { echo "missing desktop entry"; exit 1; }
+          icon=$(find "$root/usr/share/icons/hicolor" -name '*.png' | head -1)
+          test -n "$icon" || { echo "missing hicolor icon"; exit 1; }
+          echo "icon: ${icon#"$root"}"
+
+      - name: Install, launch and remove the deb
+        run: |
+          set -e
+          deb=$(find packages/desktop-tauri/src-tauri/target/release/bundle/deb -name '*.deb' | head -1)
+          pkg=$(dpkg-deb -f "$deb" Package)
+          echo "--- installing $pkg ---"
+          sudo dpkg -i "$deb" || sudo apt-get install -f -y
+          dpkg -s "$pkg" | grep -E '^(Status|Version|Installed-Size):'
+          desktop=$(dpkg -L "$pkg" | grep '^/usr/share/applications/.*\.desktop$' | head -1)
+          echo "--- desktop entry ($desktop) ---"
+          cat "$desktop"
+          # What actually decides whether the entry is clickable: the menu reads
+          # these four keys. desktop-file-validate is advisory here — it also
+          # flags cosmetic things like a missing GenericName.
+          for key in 'Type=Application' 'Name=' 'Exec=' 'Icon='; do
+            grep -q "^$key" "$desktop" || { echo "desktop entry missing $key"; exit 1; }
+          done
+          # Warnings are cosmetic, errors are not: an entry the menu refuses to
+          # load looks exactly like a package that installs and does nothing.
+          notes=$(desktop-file-validate "$desktop" 2>&1 || true)
+          echo "${notes:-desktop entry validates clean}"
+          if printf '%s' "$notes" | grep -q 'error:'; then
+            echo "desktop entry has errors"
+            exit 1
+          fi
+
+          # WebKitGTK's own sandbox needs user namespaces, which the runner does
+          # not hand out; compositing off avoids needing a GL context.
+          export XDG_RUNTIME_DIR=/tmp/xdg WEBKIT_DISABLE_COMPOSITING_MODE=1
+          export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
+          mkdir -p "$XDG_RUNTIME_DIR"
+          echo "--- launching the installed binary under Xvfb ---"
+          xvfb-run -a --server-args='-screen 0 1280x900x24' "$(dpkg -L "$pkg" | grep '^/usr/bin/' | head -1)" &
+          app_pid=$!
+          ok=0
+          for _ in $(seq 1 20); do
+            if curl -fsS "http://127.0.0.1:47653/__yohaku/ping?k=yohaku-6f3a91c2" | grep -q '"ok":true'; then
+              ok=1
+              break
+            fi
+            sleep 1
+          done
+          kill "$app_pid" 2>/dev/null || true
+          if [ "$ok" != 1 ]; then
+            echo "loopback bridge never came up"
+            cat "${XDG_STATE_HOME:-$HOME/.local/state}/com.yohaku.desktop/net.log" 2>/dev/null || true
+            sudo dpkg -r "$pkg" || true
+            exit 1
+          fi
+          echo "installed package answered, removing it again"
+          sudo dpkg -r "$pkg"
+
+      - name: Publish packages to the builds release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          target="$GITHUB_WORKSPACE/packages/desktop-tauri/src-tauri/target/release"
+          out="$RUNNER_TEMP/dist"
+          mkdir -p "$out"
+          # Fixed asset names: the version lives inside the file, not in the
+          # file name, so a push overwrites rather than adding a second copy.
+          cp "$target"/bundle/deb/*.deb "$out/Yohaku-linux.deb"
+          cp "$target"/bundle/appimage/*.AppImage "$out/Yohaku-linux.AppImage"
+          cp "$GITHUB_WORKSPACE"/packages/desktop-tauri/Yohaku-*-linux-x86_64.tar.gz \
+            "$out/Yohaku-linux-x86_64.tar.gz"
+          # Release assets sit outside the Actions storage allowance, unlike
+          # artifacts, which shared a 500 MB pool with Packages and are metered
+          # in GB-hours per billing period — deleting them does not hand the
+          # allowance back, so the upload step kept failing with 90 MB on disk.
+          gh release view builds >/dev/null 2>&1 ||
+            gh release create builds --prerelease --title "Latest builds" \
+              --notes "Newest package per platform. Overwritten on every push to main." \
+              --target main >/dev/null ||
+            true
+          gh release upload builds "$out"/* --clobber

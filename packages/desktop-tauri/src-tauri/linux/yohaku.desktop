@@ -1,0 +1,24 @@
+# Menu entry for the .deb.
+#
+# Tauri generates one from the config, but every field it derives defaults to
+# empty here: `Categories=` came out blank, which keeps the app out of every
+# category in the menu. Written out by hand instead, and validated by
+# desktop-file-validate in CI.
+#
+# The icon name must match the PNGs the bundler installs into
+# /usr/share/icons/hicolor/*/apps/ — both sides say `yohaku`.
+[Desktop Entry]
+Type=Application
+Name=Yohaku
+GenericName=Comic Reader
+GenericName[zh_CN]=漫画阅读器
+Comment=Comic reader with offline support
+Comment[zh_CN]=漫画阅读器，支持离线阅读
+Exec=yohaku
+Icon=yohaku
+Terminal=false
+Categories=Graphics;Viewer;
+Keywords=comic;manga;reader;
+Keywords[zh_CN]=漫画;阅读;离线;
+StartupWMClass=yohaku
+StartupNotify=true

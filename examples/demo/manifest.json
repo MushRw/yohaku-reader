@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "id": "demo",
+  "name": "示例源",
+  "version": "1.0.0",
+  "description": "一个把 JSON 接口包装成图源的最小示例",
+  "author": "you",
+  "hosts": ["api.example.com"],
+  "caps": {
+    "latest": true,
+    "search": true
+  }
+}

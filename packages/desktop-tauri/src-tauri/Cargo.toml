@@ -1,0 +1,32 @@
+[package]
+name = "yohaku"
+version = "1.0.0"
+description = "Yohaku desktop shell"
+edition = "2021"
+rust-version = "1.77"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+# Default features are left ON on purpose: on Windows they mean `native-tls`
+# (schannel), which validates against the OS certificate store — so a proxy or
+# security suite that re-signs TLS does not break us the way bundled roots do.
+# `system-proxy` makes reqwest read the WinINET proxy the accelerator configures;
+# without it a GUI app launched from Explorer sees no HTTP(S)_PROXY variable and
+# quietly tries to go direct.
+reqwest = { version = "0.12", features = ["system-proxy", "gzip", "brotli"] }
+# Loopback HTTP bridge: the webview talks to this instead of IPC, so the network
+# path does not depend on injected globals or capability grants.
+tiny_http = "0.12"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
