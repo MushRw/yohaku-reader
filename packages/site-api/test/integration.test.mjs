@@ -2,7 +2,16 @@
  * Integration test against the live API.
  *
  * Asserts shape and plumbing only — never prints titles or payload contents.
+ *
+ * Off by default: it talks to a real server, so it fails whenever the host,
+ * the mirror pool or the network is having a bad day, and that is not a fact
+ * about the code. Run it deliberately with `npm run test:live`.
  */
+if (process.env.YOHAKU_LIVE !== '1') {
+  console.log('integration: skipped (set YOHAKU_LIVE=1 or run `npm run test:live`)');
+  process.exit(0);
+}
+
 import { SiteApi, segmentCount, needsDescramble, SiteError } from '../dist/index.js';
 
 let pass = 0;
