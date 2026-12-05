@@ -759,7 +759,10 @@ function byChapterOrder(a: OfflineChapter, b: OfflineChapter): number {
 function groupChapters(chapters: OfflineChapter[]): DownloadGroup[] {
   const map = new Map<string, DownloadGroup>();
   for (const chapter of chapters) {
-    const key = chapter.seriesId ? `s:${chapter.seriesId}` : UNGROUPED;
+    /* The source belongs in the key: two libraries number their albums from 1,
+       so `s:12` is a different book on each and merging them would offer to
+       delete a series the user never downloaded. */
+    const key = chapter.seriesId ? `s:${chapter.source}:${chapter.seriesId}` : `${UNGROUPED}${chapter.source}`;
     let group = map.get(key);
     if (!group) {
       group = {
@@ -817,8 +820,10 @@ function Downloads() {
   const auto = useMemo(() => chapters.filter((chapter) => chapter.auto), [chapters]);
   const groups = useMemo(() => groupChapters(manual), [manual]);
   const taskById = useMemo(() => {
+    /* Keyed by source *and* id: the same chapter number exists in every source,
+       and a paused task from one library must not speak for another's row. */
     const map = new Map<string, DownloadTask>();
-    for (const task of tasks) map.set(task.albumId, task);
+    for (const task of tasks) map.set(`${task.source}\u0000${task.albumId}`, task);
     return map;
   }, [tasks]);
 
@@ -868,7 +873,9 @@ function Downloads() {
       <div className="dgroups">
         {groups.map((group) => {
           const expanded = !(folded[group.key] ?? group.chapters.length > GROUP_AUTO_OPEN);
-          const liveCount = group.chapters.filter((chapter) => isLive(taskById.get(chapter.id))).length;
+          const liveCount = group.chapters.filter((chapter) =>
+            isLive(taskById.get(`${chapter.source}\u0000${chapter.id}`)),
+          ).length;
           return (
             <div className="dgroup" key={group.key}>
               <div className="dgroup__head">
@@ -898,7 +905,7 @@ function Downloads() {
               {expanded ? (
                 <div className="rows">
                   {group.chapters.map((chapter) => {
-                    const task = taskById.get(chapter.id);
+                    const task = taskById.get(`${chapter.source}\u0000${chapter.id}`);
                     const live = isLive(task);
                     const percent =
                       task && task.total > 0 ? Math.round((task.done / task.total) * 100) : 0;
@@ -913,12 +920,17 @@ function Downloads() {
                             : `已存 ${chapter.done ?? 0} / ${chapter.total} 页 · ${formatBytes(chapter.bytes)}`;
 
                     return (
-                      <div className="dload" key={chapter.id}>
+                      <div className="dload" key={`${chapter.source}\u0000${chapter.id}`}>
                         <button
                           className="dload__open"
-                          onClick={() => navigate({ name: 'reader', id: chapter.id })}
+                          /* The reader resolves its source from `?src=`, so a
+                             chapter from a library that is not the active one
+                             still opens the book it belongs to. */
+                          onClick={() =>
+                            navigate({ name: 'reader', id: chapter.id, src: chapter.source })
+                          }
                         >
-                          <OfflineThumb albumId={chapter.id} />
+                          <OfflineThumb albumId={chapter.id} source={chapter.source} />
                           <span className="dload__body">
                             <span className="dload__name">{chapter.name}</span>
                             <span className="dload__meta">{meta}</span>
@@ -939,7 +951,7 @@ function Downloads() {
                             className="dload__del"
                             aria-label="暂停下载"
                             onClick={() => {
-                              cancelDownload(chapter.id);
+                              cancelDownload(chapter.id, chapter.source);
                               toast('已暂停下载');
                             }}
                           >
@@ -962,6 +974,7 @@ function Downloads() {
                                   downloadChapter(chapter.id, chapter.name, {
                                     front: true,
                                     seriesName: chapter.seriesName,
+                                    source: chapter.source,
                                   });
                                   toast(active > 0 ? '已排到队首，优先下载' : '已继续下载');
                                 }}
@@ -1013,10 +1026,12 @@ function Downloads() {
           {autoOpen ? (
             <div className="rows">
               {auto.map((chapter) => (
-                <div className="dload" key={chapter.id}>
+                <div className="dload" key={`${chapter.source}\u0000${chapter.id}`}>
                   <button
                     className="dload__open"
-                    onClick={() => navigate({ name: 'reader', id: chapter.id })}
+                    onClick={() =>
+                      navigate({ name: 'reader', id: chapter.id, src: chapter.source })
+                    }
                   >
                     <CacheThumb chapter={chapter} />
                     <span className="dload__body">
@@ -1030,7 +1045,7 @@ function Downloads() {
                     className="dload__act"
                     aria-label="转为下载"
                     onClick={async () => {
-                      const ok = await promoteChapter(chapter.id);
+                      const ok = await promoteChapter(chapter.id, chapter.source);
                       toast(ok ? '已转为下载' : '这一章已不在本机');
                     }}
                   >
@@ -1060,7 +1075,7 @@ function Downloads() {
           onConfirm={async () => {
             const target = pending;
             setPending(null);
-            await removeChapter(target.id);
+            await removeChapter(target.id, target.source);
             toast('已删除离线文件');
           }}
         />
@@ -1076,7 +1091,9 @@ function Downloads() {
           onConfirm={async () => {
             const target = pendingGroup;
             setPendingGroup(null);
-            await removeChapters(target.chapters.map((chapter) => chapter.id));
+            await removeChapters(
+              target.chapters.map((chapter) => ({ id: chapter.id, source: chapter.source })),
+            );
             toast(`已删除 ${target.chapters.length} 章离线文件`);
           }}
         />
@@ -1086,8 +1103,8 @@ function Downloads() {
 }
 
 /** First page of a downloaded chapter, read from disk — works with no network. */
-function OfflineThumb({ albumId }: { albumId: string }) {
-  const { url } = useOfflinePageUrl(albumId, 0, true);
+function OfflineThumb({ albumId, source }: { albumId: string; source: string }) {
+  const { url } = useOfflinePageUrl(albumId, 0, true, source);
   return <span className="dload__thumb">{url ? <img src={url} alt="" /> : null}</span>;
 }
 
@@ -1100,7 +1117,7 @@ function OfflineThumb({ albumId }: { albumId: string }) {
  * id is the one every chapter of a series shares.
  */
 function CacheThumb({ chapter }: { chapter: OfflineChapter }) {
-  const { url } = useOfflinePageUrl(chapter.id, 0, true);
+  const { url } = useOfflinePageUrl(chapter.id, 0, true, chapter.source);
   const coverId = chapter.seriesId ?? chapter.id;
   const sources = useAlbumCover(coverId, Number(coverId) || 0);
   return (

@@ -27,7 +27,17 @@ import { getPrefs } from './prefs';
 /* ------------------------------------------------------------------ */
 
 const DB_NAME = 'yohaku-offline';
-const DB_VERSION = 1;
+/**
+ * 2 namespaced every record by the source that produced it.
+ *
+ * A chapter id is only unique *within* one source: the built-in site and a
+ * script source both number their chapters from 1, so one id is a different
+ * book on each. Sharing a key range meant the second download of an id that
+ * already existed silently overwrote the first chapter's record and then wrote
+ * its pages on top of the other chapter's bytes — the list showed one book
+ * while half of it was another book's pages. No error anywhere.
+ */
+const DB_VERSION = 2;
 const STORE_PAGES = 'pages';
 const STORE_CHAPTERS = 'chapters';
 
@@ -109,6 +119,8 @@ export interface OfflinePageRef {
 }
 
 export interface OfflineChapter {
+  /** Source that produced this chapter. Part of the key, not a label. */
+  source: string;
   id: string;
   name: string;
   total: number;
@@ -146,12 +158,33 @@ export interface OfflineChapter {
 }
 
 interface StoredPage {
+  /** Source that produced this page. First in the key, see `DB_VERSION`. */
+  source: string;
+  /** Chapter id. Named `albumId` since before chapters and albums were told
+      apart; kept because the whole store and its key ranges spell it this way. */
   albumId: string;
   index: number;
   page: number;
   image: string;
   blob: Blob;
   size: number;
+}
+
+/**
+ * The source a record belongs to, when the caller did not say.
+ *
+ * Every entry point that takes only a chapter id defaults to the source being
+ * browsed: a chapter id is meaningless without one, and the pages that have an
+ * id in hand are the pages showing that source.
+ */
+function sourceOf(source?: string): string {
+  return source ?? activeSource().id;
+}
+
+/** Composite key for a chapter, for the in-memory queue. `\0` cannot occur in
+    either half, so the join is unambiguous. */
+function refKey(source: string, id: string): string {
+  return `${source}\u0000${id}`;
 }
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -162,14 +195,19 @@ function openDb(): Promise<IDBDatabase> {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
       const db = request.result;
-      if (!db.objectStoreNames.contains(STORE_PAGES)) {
-        /* Keyed by chapter *and* page index: an index is what the reader
-           renders by, and it stays stable even if the server renumbers. */
-        db.createObjectStore(STORE_PAGES, { keyPath: ['albumId', 'index'] });
+      /* The stores are recreated rather than migrated. A v1 record has no
+         source field, and the record itself does not say which source wrote
+         it — guessing "the built-in one" would be right for most installs and
+         wrong for exactly the ones this change is about. The only v1 stores in
+         existence predate the release, so the honest migration is to drop them
+         and let the user download what they want again. */
+      for (const name of [STORE_PAGES, STORE_CHAPTERS]) {
+        if (db.objectStoreNames.contains(name)) db.deleteObjectStore(name);
       }
-      if (!db.objectStoreNames.contains(STORE_CHAPTERS)) {
-        db.createObjectStore(STORE_CHAPTERS, { keyPath: 'id' });
-      }
+      /* Keyed by source, chapter *and* page index: an index is what the reader
+         renders by, and it stays stable even if the server renumbers. */
+      db.createObjectStore(STORE_PAGES, { keyPath: ['source', 'albumId', 'index'] });
+      db.createObjectStore(STORE_CHAPTERS, { keyPath: ['source', 'id'] });
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -185,11 +223,11 @@ function openDb(): Promise<IDBDatabase> {
  * page list, so asking for the entries just to measure them is the expensive
  * way round. Reconciliation asks this for every chapter on every mount.
  */
-async function storedCount(albumId: string): Promise<number> {
+async function storedCount(albumId: string, source: string): Promise<number> {
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_PAGES, 'readonly');
-    const range = IDBKeyRange.bound([albumId, 0], [albumId, Number.MAX_SAFE_INTEGER]);
+    const range = IDBKeyRange.bound([source, albumId, 0], [source, albumId, Number.MAX_SAFE_INTEGER]);
     const request = tx.objectStore(STORE_PAGES).count(range);
     request.onsuccess = () => resolve(Number(request.result) || 0);
     request.onerror = () => reject(request.error);
@@ -204,15 +242,16 @@ async function storedCount(albumId: string): Promise<number> {
  * pages already here?"). Keys are enough for that, and `getAllKeys` never
  * touches the payload.
  */
-async function storedIndexes(albumId: string): Promise<Set<number>> {
+async function storedIndexes(albumId: string, source: string): Promise<Set<number>> {
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_PAGES, 'readonly');
-    const range = IDBKeyRange.bound([albumId, 0], [albumId, Number.MAX_SAFE_INTEGER]);
+    const range = IDBKeyRange.bound([source, albumId, 0], [source, albumId, Number.MAX_SAFE_INTEGER]);
     const request = tx.objectStore(STORE_PAGES).getAllKeys(range);
     request.onsuccess = () => {
       const keys = (request.result as IDBValidKey[] | undefined) ?? [];
-      resolve(new Set(keys.map((key) => Number((key as [string, number])[1]))));
+      /* Keys are [source, albumId, index]; the index is the third element. */
+      resolve(new Set(keys.map((key) => Number((key as [string, string, number])[2]))));
     };
     request.onerror = () => reject(request.error);
   });
@@ -221,11 +260,14 @@ async function storedIndexes(albumId: string): Promise<Set<number>> {
 /** Every page index already stored for one chapter, and how many bytes they
     take. The byte count matters on a resumed download: without it the chapter
     would report only the bytes fetched this run and look smaller than it is. */
-async function storedStats(albumId: string): Promise<{ indexes: Set<number>; bytes: number }> {
+async function storedStats(
+  albumId: string,
+  source: string,
+): Promise<{ indexes: Set<number>; bytes: number }> {
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_PAGES, 'readonly');
-    const range = IDBKeyRange.bound([albumId, 0], [albumId, Number.MAX_SAFE_INTEGER]);
+    const range = IDBKeyRange.bound([source, albumId, 0], [source, albumId, Number.MAX_SAFE_INTEGER]);
     const request = tx.objectStore(STORE_PAGES).getAll(range);
     request.onsuccess = () => {
       const records = (request.result as StoredPage[] | undefined) ?? [];
@@ -261,12 +303,12 @@ async function putChapter(chapter: OfflineChapter): Promise<void> {
 }
 
 /** One page's bytes, or null when that page was never downloaded. */
-export async function readPage(albumId: string, index: number): Promise<Blob | null> {
+export async function readPage(albumId: string, index: number, source?: string): Promise<Blob | null> {
   try {
     const db = await openDb();
     return await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_PAGES, 'readonly');
-      const request = tx.objectStore(STORE_PAGES).get([albumId, index]);
+      const request = tx.objectStore(STORE_PAGES).get([sourceOf(source), albumId, index]);
       request.onsuccess = () => resolve((request.result as StoredPage | undefined)?.blob ?? null);
       request.onerror = () => reject(request.error);
     });
@@ -275,12 +317,12 @@ export async function readPage(albumId: string, index: number): Promise<Blob | n
   }
 }
 
-export async function readChapter(id: string): Promise<OfflineChapter | null> {
+export async function readChapter(id: string, source?: string): Promise<OfflineChapter | null> {
   try {
     const db = await openDb();
     return await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_CHAPTERS, 'readonly');
-      const request = tx.objectStore(STORE_CHAPTERS).get(id);
+      const request = tx.objectStore(STORE_CHAPTERS).get([sourceOf(source), id]);
       request.onsuccess = () => resolve((request.result as OfflineChapter | undefined) ?? null);
       request.onerror = () => reject(request.error);
     });
@@ -300,8 +342,12 @@ export async function readChapter(id: string): Promise<OfflineChapter | null> {
  * page back to the network — without that, a 20-of-44 chapter refetched all
  * 44 pages, including the 20 on disk.
  */
-export async function readLocalPayload(id: string, requireComplete = true): Promise<ReadPayload | null> {
-  const record = await readChapter(id);
+export async function readLocalPayload(
+  id: string,
+  requireComplete = true,
+  source?: string,
+): Promise<ReadPayload | null> {
+  const record = await readChapter(id, source);
   if (!record || record.pages.length === 0) return null;
   if (requireComplete && record.status !== 'done') return null;
   return {
@@ -344,7 +390,7 @@ export async function listChapters(): Promise<OfflineChapter[]> {
 async function reconcileChapters(): Promise<void> {
   const all = await listChapters();
   for (const chapter of all) {
-    const task = tasks.get(chapter.id);
+    const task = tasks.get(refKey(chapter.source, chapter.id));
     const live = Boolean(task && (task.status === 'running' || task.status === 'queued'));
     if (live) continue;
 
@@ -355,15 +401,15 @@ async function reconcileChapters(): Promise<void> {
      * library of thirty chapters from deserialising six thousand records every
      * time the shelf (or a detail page) mounts.
      */
-    const count = await storedCount(chapter.id);
+    const count = await storedCount(chapter.id, chapter.source);
     if (count === 0) {
-      await deletePages(chapter.id);
-      await deleteChapterRecord(chapter.id);
+      await deletePages(chapter.id, chapter.source);
+      await deleteChapterRecord(chapter.id, chapter.source);
       continue;
     }
     if (count === chapter.done && chapter.bytes > 0) continue;
 
-    const stored = await storedStats(chapter.id);
+    const stored = await storedStats(chapter.id, chapter.source);
     const done = stored.indexes.size;
     if (chapter.done === done && chapter.bytes === stored.bytes) continue;
 
@@ -381,11 +427,11 @@ async function reconcileChapters(): Promise<void> {
   await evictAuto(true);
 }
 
-async function deletePages(albumId: string): Promise<void> {
+async function deletePages(albumId: string, source: string): Promise<void> {
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_PAGES, 'readwrite');
-    const range = IDBKeyRange.bound([albumId, 0], [albumId, Number.MAX_SAFE_INTEGER]);
+    const range = IDBKeyRange.bound([source, albumId, 0], [source, albumId, Number.MAX_SAFE_INTEGER]);
     tx.objectStore(STORE_PAGES).delete(range);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
@@ -393,11 +439,11 @@ async function deletePages(albumId: string): Promise<void> {
   });
 }
 
-async function deleteChapterRecord(id: string): Promise<void> {
+async function deleteChapterRecord(id: string, source: string): Promise<void> {
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_CHAPTERS, 'readwrite');
-    tx.objectStore(STORE_CHAPTERS).delete(id);
+    tx.objectStore(STORE_CHAPTERS).delete([source, id]);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error);
@@ -405,20 +451,22 @@ async function deleteChapterRecord(id: string): Promise<void> {
 }
 
 /** Drop a chapter and its pages; no-op while it is still downloading. */
-export async function removeChapter(id: string): Promise<void> {
-  const task = tasks.get(id);
+export async function removeChapter(id: string, source?: string): Promise<void> {
+  const key = refKey(sourceOf(source), id);
+  const task = tasks.get(key);
   if (task) {
     /* The worker checks whether its task is still registered before writing;
        dropping it first is what stops a half-deleted chapter from reappearing
        the moment the in-flight page lands. */
     task.cancelled = true;
-    tasks.delete(id);
-    const at = queue.indexOf(id);
+    tasks.delete(key);
+    const at = queue.indexOf(key);
     if (at >= 0) queue.splice(at, 1);
     publish();
   }
-  await deletePages(id);
-  await deleteChapterRecord(id);
+  const owner = sourceOf(source);
+  await deletePages(id, owner);
+  await deleteChapterRecord(id, owner);
   chaptersChanged();
 }
 
@@ -430,15 +478,21 @@ export async function removeChapter(id: string): Promise<void> {
  * delete order as `removeChapter` (so an in-flight page cannot land after the
  * delete and resurrect a record) but does all the erasing in a single
  * transaction.
+ *
+ * Takes records rather than ids because a bare id does not say whose chapter
+ * it is, and the caller always has the record in hand.
  */
-export async function removeChapters(ids: string[]): Promise<void> {
-  if (ids.length === 0) return;
-  for (const id of ids) {
-    const task = tasks.get(id);
+export async function removeChapters(
+  chapters: Array<Pick<OfflineChapter, 'id' | 'source'>>,
+): Promise<void> {
+  if (chapters.length === 0) return;
+  for (const chapter of chapters) {
+    const key = refKey(chapter.source, chapter.id);
+    const task = tasks.get(key);
     if (!task) continue;
     task.cancelled = true;
-    tasks.delete(id);
-    const at = queue.indexOf(id);
+    tasks.delete(key);
+    const at = queue.indexOf(key);
     if (at >= 0) queue.splice(at, 1);
   }
   publish();
@@ -447,9 +501,14 @@ export async function removeChapters(ids: string[]): Promise<void> {
     const tx = db.transaction([STORE_PAGES, STORE_CHAPTERS], 'readwrite');
     const pages = tx.objectStore(STORE_PAGES);
     const records = tx.objectStore(STORE_CHAPTERS);
-    for (const id of ids) {
-      pages.delete(IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER]));
-      records.delete(id);
+    for (const chapter of chapters) {
+      pages.delete(
+        IDBKeyRange.bound(
+          [chapter.source, chapter.id, 0],
+          [chapter.source, chapter.id, Number.MAX_SAFE_INTEGER],
+        ),
+      );
+      records.delete([chapter.source, chapter.id]);
     }
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
@@ -459,7 +518,7 @@ export async function removeChapters(ids: string[]): Promise<void> {
 }
 
 export async function clearOffline(): Promise<void> {
-  for (const id of [...tasks.keys()]) cancelDownload(id);
+  for (const task of [...tasks.values()]) cancelDownload(task.albumId, task.source);
   tasks.clear();
   publish();
   const db = await openDb();
@@ -585,15 +644,16 @@ export type TaskStatus = 'queued' | 'running' | 'paused' | 'done' | 'error' | 'c
 export interface DownloadTask {
   albumId: string;
   /**
-   * Which source the chapter belongs to.
+   * Which source the chapter belongs to. Resolved when the task is queued.
    *
    * Downloading while browsing one source and having the queue fetch from
    * whichever source is active later is the kind of bug that only shows up
    * when there are two: the same numeric id exists in both, and the second one
-   * answers with a different book. Absent means "the default source", which is
-   * what every record queued before this field existed.
+   * answers with a different book. The id alone is also not enough to *find*
+   * the task — the queue keys on `source` and `albumId` together, for the same
+   * reason the record store does.
    */
-  source?: string;
+  source: string;
   name: string;
   total: number;
   done: number;
@@ -612,6 +672,9 @@ export interface DownloadTask {
 }
 
 interface InternalTask extends DownloadTask {
+  /** `refKey(source, albumId)`. The map, the queue and `live` are all keyed by
+      this rather than by the chapter id, which repeats across sources. */
+  key: string;
   cancelled: boolean;
   /**
    * Album name for the download list's group heading.
@@ -649,7 +712,7 @@ const chapterListeners = new Set<() => void>();
 let snapshot: DownloadTask[] = [];
 let draining = false;
 
-/** Chapters downloading right now, by album id. */
+/** Chapters downloading right now, by ref key. */
 const live = new Set<string>();
 
 /**
@@ -662,8 +725,9 @@ const live = new Set<string>();
  */
 let readingChapter: string | null = null;
 
-export function noteReadingChapter(id: string | null): void {
-  readingChapter = id;
+/** Told which chapter the reader has open, by id and source. */
+export function noteReadingChapter(id: string | null, source?: string): void {
+  readingChapter = id ? refKey(sourceOf(source), id) : null;
 }
 
 /**
@@ -744,7 +808,10 @@ export function applyParallelLimit(): void {
   const cap = getPrefs().downloadParallel;
   const active = [...live];
   if (active.length > cap) {
-    for (const albumId of active.slice(cap)) cancelDownload(albumId);
+    for (const key of active.slice(cap)) {
+      const task = tasks.get(key);
+      if (task) cancelDownload(task.albumId, task.source);
+    }
     return;
   }
   if (queue.length > 0) kickDownloads();
@@ -755,7 +822,7 @@ function publish(): void {
      the whole series" queues three hundred chapters and publish runs every
      four pages, so the quadratic version was real work on the main thread. */
   const place = new Map<string, number>();
-  queue.forEach((id, index) => place.set(id, index + 1));
+  queue.forEach((key, index) => place.set(key, index + 1));
   snapshot = [...tasks.values()].map((task) => ({
     albumId: task.albumId,
     source: task.source,
@@ -765,7 +832,7 @@ function publish(): void {
     bytes: task.bytes,
     status: task.status,
     error: task.error,
-    position: place.get(task.albumId) ?? 0,
+    position: place.get(task.key) ?? 0,
     auto: task.auto === true,
   }));
   for (const listener of listeners) listener();
@@ -794,13 +861,14 @@ export function subscribeChapters(listener: () => void): () => void {
   return () => chapterListeners.delete(listener);
 }
 
-export function cancelDownload(albumId: string): void {
-  const task = tasks.get(albumId);
+export function cancelDownload(albumId: string, source?: string): void {
+  const key = refKey(sourceOf(source), albumId);
+  const task = tasks.get(key);
   if (!task) return;
   task.cancelled = true;
   if (task.status === 'queued') {
     task.status = 'cancelled';
-    const at = queue.indexOf(albumId);
+    const at = queue.indexOf(key);
     if (at >= 0) queue.splice(at, 1);
   } else if (task.status === 'running') {
     /* A page already in flight cannot be aborted — the transport has no signal
@@ -823,7 +891,7 @@ export function pauseAll(): number {
   let stopped = 0;
   for (const task of [...tasks.values()]) {
     if (task.status === 'running' || task.status === 'queued') {
-      cancelDownload(task.albumId);
+      cancelDownload(task.albumId, task.source);
       stopped += 1;
     }
   }
@@ -839,7 +907,7 @@ export function pauseAll(): number {
  * copy has to go first.
  */
 export async function restartDownload(albumId: string, name = '', source?: string): Promise<void> {
-  await removeChapter(albumId);
+  await removeChapter(albumId, source);
   downloadChapter(albumId, name, { source });
 }
 
@@ -858,11 +926,13 @@ export function downloadChapter(
     range?: { from: number; to: number };
   } = {},
 ): void {
+  const source = sourceOf(options.source);
+  const key = refKey(source, albumId);
   /* The user asking for this chapter takes it out of the read-through pool:
      a chapter they downloaded on purpose must not be evicted to make room for
      one the reader cached by accident. */
-  if (options.auto !== true) void claimChapter(albumId);
-  let existing = tasks.get(albumId);
+  if (options.auto !== true) void claimChapter(albumId, source);
+  let existing = tasks.get(key);
   if (existing && options.auto !== true && existing.auto) {
     if (existing.range) {
       /* A window run owns a few pages in the middle of the chapter. Flipping
@@ -870,8 +940,8 @@ export function downloadChapter(
          the result done, so it is stopped and a whole-chapter run starts in
          its place — `have` skips whatever the window already wrote. */
       existing.cancelled = true;
-      tasks.delete(albumId);
-      const at = queue.indexOf(albumId);
+      tasks.delete(key);
+      const at = queue.indexOf(key);
       if (at >= 0) queue.splice(at, 1);
       existing = undefined;
     } else {
@@ -887,18 +957,19 @@ export function downloadChapter(
          queued "I want *this* one" has to be able to win without first
          cancelling and re-queuing. */
       if (!options.front) return;
-      const at = queue.indexOf(albumId);
+      const at = queue.indexOf(key);
       if (at > 0) {
         queue.splice(at, 1);
-        queue.unshift(albumId);
+        queue.unshift(key);
         publish();
       }
       return;
     }
   }
-  tasks.set(albumId, {
+  tasks.set(key, {
+    key,
     albumId,
-    source: options.source,
+    source,
     name,
     total: 0,
     done: 0,
@@ -914,8 +985,8 @@ export function downloadChapter(
   /* `front` is for the user explicitly asking for *this* chapter now: a
      series download queues every chapter, and the one being resumed is the one
      they want to read next. Everything else still joins at the back. */
-  if (options.front) queue.unshift(albumId);
-  else queue.push(albumId);
+  if (options.front) queue.unshift(key);
+  else queue.push(key);
   publish();
   void drain();
 }
@@ -926,19 +997,22 @@ export async function downloadSeries(
   seriesName?: string,
   source?: string,
 ): Promise<number> {
+  const owner = sourceOf(source);
   /* Only a chapter the user actually owns is skipped. A read-through copy with
      every page on disk is still not "downloaded" — "download all" should adopt
      it (and clear the flag) rather than leave it evictable. */
   const stored = new Set(
-    (await listChapters()).filter((c) => c.status === 'done' && !c.auto).map((c) => c.id),
+    (await listChapters())
+      .filter((c) => c.source === owner && c.status === 'done' && !c.auto)
+      .map((c) => c.id),
   );
   let queued = 0;
   for (const item of series) {
     const id = String(item.id);
     if (stored.has(id)) continue;
-    const task = tasks.get(id);
+    const task = tasks.get(refKey(owner, id));
     if (task && (task.status === 'running' || task.status === 'queued')) continue;
-    downloadChapter(id, item.name ?? '', { seriesName, source });
+    downloadChapter(id, item.name ?? '', { seriesName, source: owner });
     queued += 1;
   }
   return queued;
@@ -953,8 +1027,8 @@ const running = new Set<Promise<void>>();
  * Only the on-disk record needs changing: a task in flight is handled by
  * `downloadChapter` flipping its own flag.
  */
-async function claimChapter(id: string): Promise<void> {
-  const record = await readChapter(id);
+async function claimChapter(id: string, source: string): Promise<void> {
+  const record = await readChapter(id, source);
   if (!record?.auto) return;
   await putChapter({ ...record, auto: undefined });
 }
@@ -992,6 +1066,8 @@ export interface PrefetchWindowOptions {
 
 export function prefetchWindow(albumId: string, options: PrefetchWindowOptions): void {
   if (!albumId) return;
+  const source = sourceOf(options.source);
+  const key = refKey(source, albumId);
   const from = Math.max(0, Math.floor(options.from));
   let to = from + Math.max(1, Math.floor(options.count)) - 1;
   /* The last page has nothing after it. Without this the reader sitting on the
@@ -1001,7 +1077,7 @@ export function prefetchWindow(albumId: string, options: PrefetchWindowOptions):
   if (pages > 0) to = Math.min(to, pages - 1);
   if (to < from) return;
 
-  const existing = tasks.get(albumId);
+  const existing = tasks.get(key);
   if (existing) {
     /* The user's own download owns this chapter; a courtesy copy must not
        compete with it, let alone get it cancelled. */
@@ -1020,19 +1096,19 @@ export function prefetchWindow(albumId: string, options: PrefetchWindowOptions):
         return;
       }
       existing.cancelled = true;
-      tasks.delete(albumId);
-      const at = queue.indexOf(albumId);
+      tasks.delete(key);
+      const at = queue.indexOf(key);
       if (at >= 0) queue.splice(at, 1);
       publish();
     } else {
       /* Finished, failed or paused: this window is the next one, not a resume. */
-      tasks.delete(albumId);
+      tasks.delete(key);
     }
   }
 
   void (async () => {
-    const record = await readChapter(albumId);
-    if (tasks.has(albumId)) return;
+    const record = await readChapter(albumId, source);
+    if (tasks.has(key)) return;
     /* Half-fetched or paused by the user: they decide what happens next. */
     if (record && !record.auto) return;
     if (record?.status === 'done') {
@@ -1044,7 +1120,7 @@ export function prefetchWindow(albumId: string, options: PrefetchWindowOptions):
 
     /* Everything in the window is already on disk — the reader is scrolling
        back through pages they have seen. No task, no record write. */
-    const have = await storedIndexes(albumId);
+    const have = await storedIndexes(albumId, source);
     let missing = 0;
     for (let index = from; index <= to; index += 1) if (!have.has(index)) missing += 1;
     if (missing === 0) {
@@ -1072,7 +1148,7 @@ export function prefetchWindow(albumId: string, options: PrefetchWindowOptions):
 export async function clearAutoChapters(): Promise<number> {
   const auto = (await listChapters()).filter((chapter) => chapter.auto);
   if (auto.length === 0) return 0;
-  await removeChapters(auto.map((chapter) => chapter.id));
+  await removeChapters(auto.map((chapter) => ({ id: chapter.id, source: chapter.source })));
   return auto.length;
 }
 
@@ -1085,7 +1161,7 @@ export async function clearAutoChapters(): Promise<number> {
  * line — and clears the flag, so the copy stops being an eviction candidate.
  */
 export async function promoteChapter(id: string, source?: string): Promise<boolean> {
-  const record = await readChapter(id);
+  const record = await readChapter(id, source);
   if (!record) return false;
   if (record.auto) {
     await putChapter({ ...record, auto: undefined });
@@ -1124,16 +1200,19 @@ async function evictAuto(force = false): Promise<void> {
   const limit = limitMb * 1024 * 1024;
 
   const auto = (await listChapters()).filter(
-    (chapter) => chapter.auto && !live.has(chapter.id) && chapter.id !== readingChapter,
+    (chapter) =>
+      chapter.auto &&
+      !live.has(refKey(chapter.source, chapter.id)) &&
+      refKey(chapter.source, chapter.id) !== readingChapter,
   );
   let total = auto.reduce((sum, chapter) => sum + (chapter.bytes || 0), 0);
   if (total <= limit) return;
 
   auto.sort((a, b) => a.at - b.at);
-  const drop: string[] = [];
+  const drop: Array<Pick<OfflineChapter, 'id' | 'source'>> = [];
   for (const chapter of auto) {
     if (total <= limit) break;
-    drop.push(chapter.id);
+    drop.push({ id: chapter.id, source: chapter.source });
     total -= chapter.bytes || 0;
   }
   if (drop.length > 0) await removeChapters(drop);
@@ -1164,8 +1243,8 @@ async function drain(): Promise<void> {
     for (;;) {
       const cap = getPrefs().downloadParallel;
       while (running.size < cap && queue.length > 0) {
-        const albumId = queue.shift() as string;
-        const task = tasks.get(albumId);
+        const key = queue.shift() as string;
+        const task = tasks.get(key);
         if (!task || task.cancelled) continue;
         /* `job` deletes itself on settle; the closure has to reference the
            variable rather than re-derive it, hence the explicit annotation. */
@@ -1200,13 +1279,13 @@ async function drain(): Promise<void> {
 
 async function runTask(task: InternalTask): Promise<void> {
   task.status = 'running';
-  live.add(task.albumId);
+  live.add(task.key);
   publish();
 
   try {
     await downloadPages(task);
   } finally {
-    live.delete(task.albumId);
+    live.delete(task.key);
     /* A chapter left on its own is entitled to the whole budget. */
     for (const watcher of liveWatchers) watcher();
   }
@@ -1250,11 +1329,12 @@ async function downloadPages(task: InternalTask): Promise<void> {
 
   /* Written before the first byte so an interrupted download still shows up
      in the list and can be resumed instead of starting over invisibly. */
-  const have = await storedStats(task.albumId);
+  const have = await storedStats(task.albumId, task.source);
   task.done = have.indexes.size;
   task.bytes = have.bytes;
 
   await putChapter({
+    source: task.source,
     id: task.albumId,
     name: task.name,
     total: pages.length,
@@ -1303,9 +1383,10 @@ async function downloadPages(task: InternalTask): Promise<void> {
      * on disk with no chapter record pointing at it. Orphan pages like that
      * are invisible to the shelf and are never cleaned up.
      */
-    if (task.cancelled || tasks.get(task.albumId) !== task) return false;
+    if (task.cancelled || tasks.get(task.key) !== task) return false;
     try {
       await putPage({
+        source: task.source,
         albumId: task.albumId,
         index,
         page: pages[index].page,
@@ -1325,7 +1406,7 @@ async function downloadPages(task: InternalTask): Promise<void> {
 
   const worker = async () => {
     for (;;) {
-      if (task.cancelled || tasks.get(task.albumId) !== task) return;
+      if (task.cancelled || tasks.get(task.key) !== task) return;
       /*
        * Give the link back while the reader is waiting.
        *
@@ -1417,7 +1498,7 @@ async function downloadPages(task: InternalTask): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, RETRY_PAUSE_MS));
     const until = Date.now() + RETRY_DEADLINE_MS;
     for (const index of [...failedIndexes]) {
-      if (task.cancelled || tasks.get(task.albumId) !== task) break;
+      if (task.cancelled || tasks.get(task.key) !== task) break;
       if (Date.now() > until) break;
       /* One slot over: the lead mirror for this index is the one that failed. */
       if (await fetchInto(index, index + 1)) failedIndexes.delete(index);
@@ -1428,10 +1509,11 @@ async function downloadPages(task: InternalTask): Promise<void> {
 
   /* Removed mid-flight: the pages and record are already gone, and re-writing
      them here would resurrect the chapter the user just deleted. */
-  if (tasks.get(task.albumId) !== task) return;
+  if (tasks.get(task.key) !== task) return;
 
   const complete = !task.cancelled && failed === 0 && task.done >= pages.length;
   const record: OfflineChapter = {
+    source: task.source,
     id: task.albumId,
     name: task.name,
     total: pages.length,
@@ -1447,8 +1529,8 @@ async function downloadPages(task: InternalTask): Promise<void> {
   };
 
   if (task.cancelled && task.done === 0) {
-    await deletePages(task.albumId);
-    await deleteChapterRecord(task.albumId);
+    await deletePages(task.albumId, task.source);
+    await deleteChapterRecord(task.albumId, task.source);
     task.status = 'cancelled';
   } else {
     await putChapter(record);
@@ -1472,11 +1554,11 @@ async function downloadPages(task: InternalTask): Promise<void> {
     /* After the record is written, so the pages that just landed are counted
        before anything is chosen for removal. */
     void evictAuto();
-    if (task.range && !task.cancelled && tasks.get(task.albumId) === task) {
+    if (task.range && !task.cancelled && tasks.get(task.key) === task) {
       /* A window run is finished when its pages are. Keeping the task would
          make the next scroll look like a chapter already "downloaded" — the
          reader moves on, so the run goes away and the record stays. */
-      tasks.delete(task.albumId);
+      tasks.delete(task.key);
       publish();
     }
   }
@@ -1515,18 +1597,20 @@ export function useOfflinePageUrl(
   albumId: string,
   index: number,
   enabled: boolean,
+  source?: string,
 ): { url: string | null; missing: boolean } {
   const [state, setState] = useState<{ url: string | null; missing: boolean }>({
     url: null,
     missing: false,
   });
+  const owner = sourceOf(source);
 
   useEffect(() => {
     setState({ url: null, missing: false });
     if (!enabled) return;
     let dead = false;
     let created: string | null = null;
-    void readPage(albumId, index).then((blob) => {
+    void readPage(albumId, index, owner).then((blob) => {
       if (dead) return;
       if (!blob) {
         setState({ url: null, missing: true });
@@ -1539,7 +1623,7 @@ export function useOfflinePageUrl(
       dead = true;
       if (created) URL.revokeObjectURL(created);
     };
-  }, [albumId, index, enabled]);
+  }, [albumId, index, enabled, owner]);
 
   return state;
 }
@@ -1553,8 +1637,9 @@ export function useOfflinePageUrl(
  * is what makes a full listing expensive, and the reader is where that cost
  * belongs.
  */
-export function useOfflineStatuses(): Map<string, 'done' | 'partial'> {
+export function useOfflineStatuses(source?: string): Map<string, 'done' | 'partial'> {
   const [statuses, setStatuses] = useState<Map<string, 'done' | 'partial'>>(() => new Map());
+  const owner = sourceOf(source);
 
   useEffect(() => {
     let dead = false;
@@ -1563,10 +1648,18 @@ export function useOfflineStatuses(): Map<string, 'done' | 'partial'> {
         /* Read-through copies are excluded on purpose. A chapter the reader
            merely passed through now has a few pages on disk, and a tick that
            says "downloaded" for it would be a lie the user acts on (delete the
-           app, get on a plane). Only what they asked for is listed. */
+           app, get on a plane). Only what they asked for is listed.
+
+           One source only: the map is keyed by chapter id, and both sources
+           hand out the same numbers. A tick borrowed from another library
+           would offer to delete a chapter that is not on the device. */
         if (!dead) {
           setStatuses(
-            new Map(list.filter((chapter) => !chapter.auto).map((chapter) => [chapter.id, chapter.status])),
+            new Map(
+              list
+                .filter((chapter) => !chapter.auto && chapter.source === owner)
+                .map((chapter) => [chapter.id, chapter.status]),
+            ),
           );
         }
       });
@@ -1577,7 +1670,7 @@ export function useOfflineStatuses(): Map<string, 'done' | 'partial'> {
       dead = true;
       unsubscribe();
     };
-  }, []);
+  }, [owner]);
 
   return statuses;
 }

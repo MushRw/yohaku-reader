@@ -86,12 +86,15 @@ async function warmChapter(origin: Source, id: string): Promise<void> {
   if (warmed.has(key)) return;
   warmed.add(key);
   try {
-    let payload: ReadPayload | null = await readLocalPayload(id);
+    let payload: ReadPayload | null = await readLocalPayload(id, true, origin.id);
     if (!payload) {
-      payload = readCache<ReadPayload>(`read:${id}`) ?? null;
+      /* Keyed by source as well as id: the same chapter number is a different
+         document in every library, and a cached payload from one would be
+         drawn against the images of another. */
+      payload = readCache<ReadPayload>(`read:${origin.id}:${id}`) ?? null;
       if (!payload) {
         payload = (await origin.pages(id)).payload;
-        writeCache(`read:${id}`, payload);
+        writeCache(`read:${origin.id}:${id}`, payload);
       }
     }
 
@@ -513,18 +516,18 @@ export function ReaderPage({ id, src }: { id: string; src?: string }) {
    */
   const read = useAsync<{ payload: ReadPayload; offline: boolean; fetchable: boolean }>(
     async () => {
-      const local = await readLocalPayload(id);
+      const local = await readLocalPayload(id, true, origin.id);
       if (local) return { payload: local, offline: true, fetchable: false };
-      const partial = await readLocalPayload(id, false);
+      const partial = await readLocalPayload(id, false, origin.id);
       if (partial) return { payload: partial, offline: true, fetchable: true };
       /* A warmed chapter (see `warmChapter`) is already here. */
-      const warm = readCache<ReadPayload>(`read:${id}`);
+      const warm = readCache<ReadPayload>(`read:${origin.id}:${id}`);
       if (warm) return { payload: warm, offline: false, fetchable: true };
       const payload = (await origin.pages(id)).payload;
-      writeCache(`read:${id}`, payload);
+      writeCache(`read:${origin.id}:${id}`, payload);
       return { payload, offline: false, fetchable: true };
     },
-    [id],
+    [id, origin.id],
   );
 
   /* The chapter list is what makes "next chapter" possible; a failure here
@@ -829,12 +832,12 @@ function ChapterSurface({
      "已下载" belongs on the row rather than behind a download screen.
      Read-through copies are excluded — passing through a chapter is not the
      same promise as having it for the flight. */
-  const storedStatuses = useOfflineStatuses();
+  const storedStatuses = useOfflineStatuses(origin.id);
 
   useEffect(() => {
     let dead = false;
     const load = () => {
-      void readChapter(albumId).then((record) => {
+      void readChapter(albumId, origin.id).then((record) => {
         if (!dead) setSaved(record);
       });
     };
@@ -846,7 +849,7 @@ function ChapterSurface({
       dead = true;
       unsubscribe();
     };
-  }, [albumId]);
+  }, [albumId, origin.id]);
 
   /*
    * Read-through cache, page by page.
@@ -863,9 +866,9 @@ function ChapterSurface({
   /* Eviction must not take the chapter being read; the reader owns this id
      for as long as it is on screen. */
   useEffect(() => {
-    noteReadingChapter(albumId);
+    noteReadingChapter(albumId, origin.id);
     return () => noteReadingChapter(null);
-  }, [albumId]);
+  }, [albumId, origin.id]);
 
   useEffect(() => {
     if (!fetchable || !firstScreen || total === 0) return;
@@ -1606,6 +1609,7 @@ function ChapterSurface({
             >
               <PageView
                 albumId={albumId}
+                source={origin.id}
                 scrambleId={data.scramble_id}
                 page={page.page}
                 path={page.image}
@@ -1881,7 +1885,7 @@ function ChapterSurface({
             </div>
             <div className="dl__actions">
               {downloadBusy && !caching ? (
-                <button className="btn btn--block" onClick={() => cancelDownload(albumId)}>
+                <button className="btn btn--block" onClick={() => cancelDownload(albumId, origin.id)}>
                   暂停下载
                 </button>
               ) : downloadDone ? (
@@ -1946,7 +1950,7 @@ function ChapterSurface({
                 <button
                   className="btn btn--block dl__danger"
                   onClick={async () => {
-                    await removeChapter(albumId);
+                    await removeChapter(albumId, origin.id);
                     toast('已删除离线文件');
                     setSheet(null);
                   }}
@@ -1981,6 +1985,7 @@ function ChapterSurface({
  */
 const PageView = memo(function PageView({
   albumId,
+  source,
   scrambleId,
   page,
   path,
@@ -1996,6 +2001,8 @@ const PageView = memo(function PageView({
   onHeroReady,
 }: {
   albumId: string;
+  /** Source the chapter belongs to; disk pages are namespaced by it. */
+  source: string;
   scrambleId: string | number | undefined;
   page: number;
   path: string;
@@ -2096,7 +2103,7 @@ const PageView = memo(function PageView({
    * A page that is not on disk (a half-finished download) falls back to the
    * network, so a partial chapter still shows everything it can.
    */
-  const local = useOfflinePageUrl(albumId, index, inView || !!dims);
+  const local = useOfflinePageUrl(albumId, index, inView || !!dims, source);
   const online = sources[sourceIndex] ?? '';
   /* Disk first even for a chapter the user never downloaded: `prefetchWindow`
      may have put the page there a minute ago, and re-downloading it because

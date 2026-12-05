@@ -451,7 +451,7 @@ function ResumeButton({
   albumName: string;
   srcId: string;
 }) {
-  const resume = useMemo(() => resolveResume(albumId, series, srcId), [albumId, series]);
+  const resume = useMemo(() => resolveResume(albumId, series, srcId), [albumId, series, srcId]);
 
   return (
     <button
@@ -496,18 +496,18 @@ function ChapterList({
 }) {
   const [all, setAll] = useState(false);
   const [descending, setDescending] = useState(false);
-  const resume = useMemo(() => resolveResume(albumId, series, srcId), [albumId, series]);
+  const resume = useMemo(() => resolveResume(albumId, series, srcId), [albumId, series, srcId]);
   const activeRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   /* Which chapters of this series are on the device, and whether they are
      whole. The reader's own chapter sheet has marked them for a while; this
      list — the one the user actually plans a download from — showed nothing,
      so "do I already have 12–30?" had to be answered by opening the reader. */
-  const stored = useOfflineStatuses();
+  const stored = useOfflineStatuses(srcId);
   const tasks = useDownloadTasks();
   const taskById = useMemo(() => {
     const map = new Map<string, DownloadTask>();
-    for (const task of tasks) map.set(task.albumId, task);
+    for (const task of tasks) map.set(`${task.source}\u0000${task.albumId}`, task);
     return map;
   }, [tasks]);
 
@@ -653,7 +653,7 @@ function ChapterList({
                 albumName={albumName}
                 srcId={srcId}
                 stored={stored.get(key)}
-                task={taskById.get(key)}
+                task={taskById.get(`${srcId}\u0000${key}`)}
               />
             </div>
           );
@@ -715,7 +715,7 @@ function ChapterAction({
           task.total > 0 ? `暂停下载，已完成 ${percent}%` : '暂停下载，正在读取章节'
         }
         onClick={() => {
-          cancelDownload(id);
+          cancelDownload(id, srcId);
           toast('已暂停下载，进度保留');
         }}
       >
@@ -765,7 +765,7 @@ function ChapterAction({
             onCancel={() => setConfirmDelete(false)}
             onConfirm={() => {
               setConfirmDelete(false);
-              void removeChapter(id);
+              void removeChapter(id, srcId);
               toast('已删除离线文件');
             }}
           />
@@ -858,7 +858,7 @@ function SeriesDownload({
             onClick={() => {
               /* Per series, not `pauseAll()`: a user who queued two comics and
                  stops one has not asked for the other to stop too. */
-              for (const task of live) cancelDownload(task.albumId);
+              for (const task of live) cancelDownload(task.albumId, task.source);
               toast(`已暂停 ${live.length} 个下载`);
             }}
           >
