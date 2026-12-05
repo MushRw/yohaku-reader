@@ -29,7 +29,11 @@ import { getSource, type Source } from '@yohaku/source';
 import { needsDescramble, pageKeyFromPath, segmentCount } from '@yohaku/site';
 import { api, useApp } from '../lib/store';
 import { activeSource } from '../lib/active';
-import { progressKey as pageKeyOf, readPageProgress, writePageProgress } from '../lib/keys';
+import {
+  progressKey as pageKeyOf,
+  readPageProgress,
+  writePageProgress,
+} from '../lib/keys';
 import { pageSources } from '../lib/source';
 import { useAsync } from '../lib/useAsync';
 import { useInView } from '../lib/useInView';
@@ -59,7 +63,7 @@ import { preconnectImages } from '../lib/preconnect';
 import { getPrefs, setPref, usePrefs, ZOOM_MAX } from '../lib/prefs';
 import { useKeepAwake } from '../lib/keepAwake';
 import { readCache, writeCache } from '../lib/staleCache';
-import { goBack, navigate } from '../lib/router';
+import { goBack, navigate, srcParam } from '../lib/router';
 import { registerBackHandler } from '../lib/backButton';
 import { ActionSheet, Icon } from '../components/ui';
 
@@ -1250,8 +1254,12 @@ function ChapterSurface({
     if (chapterId === albumId) return;
     /* Replace rather than push: otherwise the back button walks backwards
        through every chapter the reader has visited instead of returning to the
-       detail page it came from. */
-    navigate({ name: 'reader', id: chapterId }, true);
+       detail page it came from.
+
+       The source travels with the id. Without it the next chapter is resolved
+       against whichever source is active, so a library opened from a second
+       source would jump into the default one at chapter two. */
+    navigate({ name: 'reader', id: chapterId, src: srcParam(origin.id) }, true);
   };
 
   const askPage = () => {
@@ -1310,8 +1318,9 @@ function ChapterSurface({
     autoTargetRef.current = null;
     /* Replaces rather than pushes, exactly like the chapter buttons: the back
        gesture should leave the reader, not walk back through chapters the
-       automatic advance visited. */
-    navigate({ name: 'reader', id: target }, true);
+       automatic advance visited. Same helper, so the chapter also keeps its
+       source. */
+    openChapter(target);
   }, [autoLeft]);
 
   /* --- keyboard paging -------------------------------------------- */
@@ -1830,7 +1839,7 @@ function ChapterSurface({
             icon: 'info',
             label: '作品详情',
             detail: '简介、全部章节、下载整部',
-            onSelect: () => navigate({ name: 'detail', id: albumId }),
+            onSelect: () => navigate({ name: 'detail', id: albumId, src: srcParam(origin.id) }),
           },
         ]}
       />

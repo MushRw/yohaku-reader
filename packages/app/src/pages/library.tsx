@@ -25,7 +25,7 @@ import {
 } from '../lib/follows';
 import { useAlbumCover } from '../lib/cover';
 import { registerBackHandler } from '../lib/backButton';
-import { navigate, type LibraryTab } from '../lib/router';
+import { navigate, srcParam, type LibraryTab } from '../lib/router';
 import { usePrefs } from '../lib/prefs';
 import { displayName, goToLogin, useAccount } from '../lib/account';
 import {
@@ -293,7 +293,7 @@ function RecentShelf() {
               <div className="recentrow" key={entry.id}>
                 <button
                   className="row recent"
-                  onClick={() => navigate({ name: 'reader', id: entry.id })}
+                  onClick={() => navigate({ name: 'reader', id: entry.id, src: srcParam(entry.source) })}
                 >
                   <span className="recent__cover">
                     <RecentThumb entry={entry} />
@@ -364,7 +364,7 @@ function RecentShelf() {
                   label: '查看详情',
                   detail: '简介、章节列表、下载整部',
                   onSelect: () =>
-                    navigate({ name: 'detail', id: String(menu.albumId ?? menu.id) }),
+                    navigate({ name: 'detail', id: String(menu.albumId ?? menu.id), src: srcParam(menu.source) }),
                 },
                 {
                   icon: 'trash',
@@ -399,7 +399,7 @@ function RecentShelf() {
 function RecentThumb({ entry }: { entry: RecentEntry }) {
   const albumId = entry.albumId ?? entry.id;
   /* The album id doubles as the mirror slot, same as `ComicCard`. */
-  const sources = useAlbumCover(albumId, Number(albumId) || 0);
+  const sources = useAlbumCover(albumId, Number(albumId) || 0, entry.source);
   return <LazyImage sources={sources} alt="" />;
 }
 
@@ -509,10 +509,10 @@ function FollowShelf() {
           <div className="recentrow followrow" key={entry.id}>
             <button
               className="row recent"
-              onClick={() => navigate({ name: 'detail', id: entry.id })}
+              onClick={() => navigate({ name: 'detail', id: entry.id, src: srcParam(entry.source) })}
             >
               <span className="recent__cover">
-                <FollowThumb albumId={entry.id} />
+                <FollowThumb albumId={entry.id} source={entry.source} />
               </span>
               <span className="row__label">
                 <span className="recent__name">{entry.name || entry.reading || '未命名连载'}</span>
@@ -557,7 +557,7 @@ function FollowShelf() {
                   icon: 'info',
                   label: '查看详情',
                   detail: '章节列表、下载整部',
-                  onSelect: () => navigate({ name: 'detail', id: menu.id }),
+                  onSelect: () => navigate({ name: 'detail', id: menu.id, src: srcParam(menu.source) }),
                 },
                 {
                   icon: 'trash',
@@ -577,8 +577,8 @@ function FollowShelf() {
   );
 }
 
-function FollowThumb({ albumId }: { albumId: string }) {
-  const sources = useAlbumCover(albumId, Number(albumId) || 0);
+function FollowThumb({ albumId, source }: { albumId: string; source?: string }) {
+  const sources = useAlbumCover(albumId, Number(albumId) || 0, source);
   return <LazyImage sources={sources} alt="" />;
 }
 
@@ -927,7 +927,7 @@ function Downloads() {
                              chapter from a library that is not the active one
                              still opens the book it belongs to. */
                           onClick={() =>
-                            navigate({ name: 'reader', id: chapter.id, src: chapter.source })
+                            navigate({ name: 'reader', id: chapter.id, src: srcParam(chapter.source) })
                           }
                         >
                           <OfflineThumb albumId={chapter.id} source={chapter.source} />
@@ -1030,7 +1030,7 @@ function Downloads() {
                   <button
                     className="dload__open"
                     onClick={() =>
-                      navigate({ name: 'reader', id: chapter.id, src: chapter.source })
+                      navigate({ name: 'reader', id: chapter.id, src: srcParam(chapter.source) })
                     }
                   >
                     <CacheThumb chapter={chapter} />
@@ -1119,7 +1119,7 @@ function OfflineThumb({ albumId, source }: { albumId: string; source: string }) 
 function CacheThumb({ chapter }: { chapter: OfflineChapter }) {
   const { url } = useOfflinePageUrl(chapter.id, 0, true, chapter.source);
   const coverId = chapter.seriesId ?? chapter.id;
-  const sources = useAlbumCover(coverId, Number(coverId) || 0);
+  const sources = useAlbumCover(coverId, Number(coverId) || 0, chapter.source);
   return (
     <span className="dload__thumb">
       {url ? <img src={url} alt="" /> : sources.length > 0 ? <LazyImage sources={sources} alt="" /> : null}

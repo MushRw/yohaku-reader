@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { ComicSummary, PromoteSection } from '@yohaku/site';
 import { useApp } from '../lib/store';
 import { activeSource } from '../lib/active';
-import { navigate } from '../lib/router';
+import { navigate, srcParam } from '../lib/router';
 import { useAsync } from '../lib/useAsync';
 import { usePagedList } from '../lib/usePagedList';
 import { useSentinel } from '../lib/useSentinel';
@@ -203,7 +203,7 @@ function ResumeBanner({ entry }: { entry: RecentEntry }) {
      <img> or a background layer that paints the bytes raw reads as torn. The
      cover is a small jpeg, it is what every card in the app already shows, and
      rebuilding it from the album id means a mirror switch cannot strand it. */
-  const cover = useAlbumCover(entry.albumId ?? entry.id);
+  const cover = useAlbumCover(entry.albumId ?? entry.id, 0, entry.source);
 
   const page = entry.page + 1;
   const pct = Math.max(0, Math.min(100, Math.round((page / entry.total) * 100)));
@@ -212,7 +212,7 @@ function ResumeBanner({ entry }: { entry: RecentEntry }) {
   const meta = [`第 ${page} / ${entry.total} 页`, timeAgo(entry.at / 1000)].filter(Boolean).join(' · ');
 
   return (
-    <button className="featured" onClick={() => navigate({ name: 'reader', id: entry.id })}>
+    <button className="featured" onClick={() => navigate({ name: 'reader', id: entry.id, src: srcParam(entry.source) })}>
       {/* Backdrop layers live in their own clipped box: a masked or filtered
           child can escape the parent's border-radius in Chromium, which left a
           sliver of artwork hanging under the bottom edge. */}

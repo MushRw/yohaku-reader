@@ -18,11 +18,21 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from './store';
 import { coverFor } from './source';
 
-export function useAlbumCover(albumId: string, slot = 0): string[] {
+/**
+ * Cover candidates for an album, from local data.
+ *
+ * `source` is the one the album belongs to. Omitting it means the active
+ * source, which is right for anything painted from a live response — those
+ * cards came from that source in the first place. It matters for the rows that
+ * outlive a session: history, follows and downloads are keyed by source, and
+ * an album 12345 in a second source is a different book than the default
+ * source's 12345, so the cover has to be asked for from the right one.
+ */
+export function useAlbumCover(albumId: string, slot = 0, source?: string): string[] {
   const [ready, setReady] = useState(false);
   const sources = useMemo(
-    () => coverFor({ id: albumId, name: '' }, slot),
-    [albumId, ready, slot],
+    () => coverFor({ id: albumId, name: '', source }, slot),
+    [albumId, ready, slot, source],
   );
 
   useEffect(() => {

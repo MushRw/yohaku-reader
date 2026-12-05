@@ -10,6 +10,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { DEFAULT_SOURCE } from './keys';
 
 export type LibraryTab = 'recent' | 'follow' | 'favorite' | 'download';
 
@@ -40,6 +41,19 @@ interface RouteState {
 /** `?src=` on a detail/reader hash, so one id can name two different albums. */
 function srcQuery(src?: string): string {
   return src ? `?src=${encodeURIComponent(src)}` : '';
+}
+
+/**
+ * The `src` field for a route to a record that knows its source.
+ *
+ * Undefined for the default source, so the common case keeps a plain hash.
+ * Every jump from a record — a history row, a download, a follow, the next
+ * chapter — has to go through this: the reader and the detail page resolve an
+ * id against the source named in the route, and without it they fall back to
+ * whichever source is active, which is a different book with the same number.
+ */
+export function srcParam(source?: string): string | undefined {
+  return !source || source === DEFAULT_SOURCE ? undefined : source;
 }
 
 function detailRoute(name: 'detail' | 'reader', raw: string): Route {
