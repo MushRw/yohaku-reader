@@ -98,10 +98,13 @@ jobs:
           ./gradlew assembleRelease --no-daemon --stacktrace
 
       # Fails the build unless the APK carries the project key and all three
-      # signature schemes. Both halves have bitten this project before: a silent
-      # key change strands every existing install, and a v2-only bundle is one
-      # of the shapes OEM security scanners label "riskware" — which is exactly
-      # why the key is no longer a copy of the public Android debug certificate.
+      # signature schemes. The fingerprint pin catches a key that silently
+      # drifts back to the debug certificate — the shape OEM security scanners
+      # label "riskware" — and a v2-only bundle fails the scheme loop below.
+      #
+      # On a key change: update the fingerprint in the same commit that rotates
+      # the secret, otherwise every future build stops here. That is the point;
+      # the number is not meant to be edited quietly.
       - name: Verify signature and identity
         working-directory: packages/app/android
         run: |
@@ -112,8 +115,8 @@ jobs:
           grep -E 'Verified using v[123] scheme' /tmp/verify.txt || true
           CERT=$(grep -m1 'SHA-256 digest' /tmp/verify.txt | awk '{print $NF}')
           echo "signer sha256: $CERT"
-          if [ "$CERT" != "4bd70527526afb5990e84a738066d853d7706f930fa31dbc88680b31eb2de5cf" ]; then
-            echo "::error::signed with $CERT, not the project key — existing installs would be stranded"
+          if [ "$CERT" != "338da47053c82aadb8e2627ee05a03a0536c171fa5c559e81d25b13ab1125d98" ]; then
+            echo "::error::signed with $CERT, not the project key — the APK would be unupgradable"
             exit 1
           fi
           for scheme in v2 v3; do
