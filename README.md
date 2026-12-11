@@ -26,6 +26,10 @@ npx tsc --noEmit -p packages/app/tsconfig.json
 npm test
 ```
 
+`npm run check` 是端到端体检：它起一个无头 Edge，把「换源 → 详情 → 阅读 → 下载 → 追更」这些
+必须真的点一遍的路径走完（脚本在 `scripts/checks/`）。需要先 `npm run build`；想一次做完用
+`npm run check:all`。单跑一项加 `-- --only=<脚本名片段>`，例如 `-- --only=download`。
+
 | 目标 | 产物 |
 |---|---|
 | Web | `packages/app/dist` |

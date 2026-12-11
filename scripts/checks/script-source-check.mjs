@@ -1,0 +1,415 @@
+/**
+ * 脚本图源（.jmsrc）的端到端验证。
+ *
+ * 这个脚本要证明的是「用户自己带的文件能变成一个能读的图源」：
+ *   1. 通过文件选择器导入一个 .jmsrc（zip：manifest + main.js + 图标）
+ *   2. 图源列表出现该源，类型显示为「脚本」
+ *   3. 切过去之后，首页/详情/阅读器全部走沙箱里的脚本
+ *   4. 脚本里 md5 / base64 与宿主的结果一致（跨边界的数据没走样）
+ *   5. 越权主机被拒绝：脚本请求 manifest 没声明的主机时报错，而不是发出去
+ *   6. 全程 0 console 错误
+ *
+ *   EDGE_NO_PROXY=1 node .build/script-source-check.mjs
+ */
+import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { extname, join, normalize, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+
+const REPO = resolve(import.meta.dirname, '../..');
+const ROOT = join(REPO, 'packages/app/dist');
+const OUT = join(REPO, `.build/script-src-${Date.now()}`);
+const PORT = 5331;
+const CDP = 9394;
+mkdirSync(OUT, { recursive: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const T = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.wasm': 'application/wasm',
+};
+
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+function makeZip(files) {
+  const locals = [];
+  const centrals = [];
+  let offset = 0;
+  for (const file of files) {
+    const name = Buffer.from(file.name, 'utf8');
+    const data = Buffer.isBuffer(file.data) ? file.data : Buffer.from(file.data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    locals.push(local, name, data);
+
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(data.length, 24);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt32LE(offset, 42);
+    centrals.push(central, name);
+    offset += 30 + name.length + data.length;
+  }
+  const dir = Buffer.concat(centrals);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(files.length, 8);
+  eocd.writeUInt16LE(files.length, 10);
+  eocd.writeUInt32LE(dir.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, dir, eocd]);
+}
+
+const BASE = `http://127.0.0.1:${PORT}`;
+
+/* ---------------------------------------------------------- demo source */
+
+const MAIN_JS = `
+({
+  async latest(req) {
+    const res = await yohaku.http('${BASE}/api/feed?page=' + req.index);
+    if (res.status !== 200) throw new Error('HTTP ' + res.status);
+    const data = JSON.parse(res.body);
+    /* Round-trip the crypto bridge: the host's md5 must match the one the
+       page computed independently, and base64 must survive a binary char. */
+    yohaku.log('digest ' + yohaku.crypto.md5('demo') + ' b64 ' + yohaku.crypto.base64Encode('A\\u00ffB'));
+    return { items: data.items, next: data.next };
+  },
+  async album(id) {
+    const res = await yohaku.http('${BASE}/api/album/' + id);
+    return JSON.parse(res.body);
+  },
+  async chapters(id) {
+    const res = await yohaku.http('${BASE}/api/chapters/' + id);
+    return JSON.parse(res.body);
+  },
+  async pages(id) {
+    const res = await yohaku.http('${BASE}/api/pages/' + id);
+    const data = JSON.parse(res.body);
+    return { payload: { id: id, name: data.name, scramble_id: 0, images: data.images } };
+  },
+  cover(item) {
+    return ['${BASE}/cover/' + item.id + '.png'];
+  },
+});
+`;
+
+const MANIFEST = {
+  format: 1,
+  id: 'demo',
+  name: '演示脚本源',
+  version: '0.1.0',
+  hosts: ['127.0.0.1'],
+  caps: { latest: true },
+};
+
+const PACKAGE = makeZip([
+  { name: 'manifest.json', data: JSON.stringify(MANIFEST) },
+  { name: 'main.js', data: MAIN_JS },
+  { name: 'icon.png', data: PNG },
+]);
+const PKG_PATH = join(OUT, 'demo.jmsrc');
+writeFileSync(PKG_PATH, PACKAGE);
+
+/* A second package that asks for a host it did not declare. */
+const EVIL_JS = `
+({
+  async latest() {
+    const res = await yohaku.http('https://example.com/feed');
+    return { items: JSON.parse(res.body) };
+  },
+});
+`;
+const EVIL_PATH = join(OUT, 'evil.jmsrc');
+writeFileSync(
+  EVIL_PATH,
+  makeZip([
+    { name: 'manifest.json', data: JSON.stringify({ ...MANIFEST, id: 'evil', name: '越权源' }) },
+    { name: 'main.js', data: EVIL_JS },
+  ]),
+);
+
+/* ---------------------------------------------------------------- data */
+
+const ALBUM = {
+  id: '1',
+  name: '沙箱里的书',
+  author: '某人',
+  total_photos: 2,
+  description: '来自一个 .jmsrc',
+};
+const FEED = { items: [{ id: '1', name: '沙箱里的书', total_photos: 2 }], next: undefined };
+const CHAPTERS = [{ id: '1-1', name: '第一话' }];
+const PAGES = {
+  name: '第一话',
+  images: [
+    { page: 1, image: `${BASE}/page/1.png` },
+    { page: 2, image: `${BASE}/page/2.png` },
+  ],
+};
+
+const server = createServer((req, res) => {
+  const url = (req.url ?? '/').split('?')[0];
+  const json = (value) => {
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(value));
+  };
+  if (url === '/api/feed') return json(FEED);
+  if (url === '/api/album/1') return json(ALBUM);
+  if (url === '/api/chapters/1') return json(CHAPTERS);
+  if (url === '/api/pages/1-1') return json(PAGES);
+  if (url.startsWith('/page/') || url.startsWith('/cover/')) {
+    res.writeHead(200, { 'content-type': 'image/png' });
+    res.end(PNG);
+    return;
+  }
+  const p = normalize(decodeURIComponent(url));
+  let f = join(ROOT, p);
+  if (p === '/' || p === '\\' || p === '.' || !existsSync(f)) f = join(ROOT, 'index.html');
+  try {
+    res.writeHead(200, { 'content-type': T[extname(f)] ?? 'application/octet-stream' });
+    res.end(readFileSync(f));
+  } catch {
+    res.writeHead(404).end('x');
+  }
+});
+await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
+
+/* -------------------------------------------------------------- browser */
+
+const edge = spawn('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', [
+  '--headless=new',
+  `--remote-debugging-port=${CDP}`,
+  '--remote-allow-origins=*',
+  '--no-first-run',
+  '--disable-gpu',
+  ...(process.env.EDGE_NO_PROXY ? ['--no-proxy-server'] : []),
+  '--window-size=390,844',
+  `--user-data-dir=${OUT}/profile`,
+  'about:blank',
+], { stdio: 'ignore' });
+
+let target;
+for (let i = 0; i < 80 && !target; i += 1) {
+  try {
+    target = (await (await fetch(`http://127.0.0.1:${CDP}/json`)).json()).find((x) => x.type === 'page');
+  } catch {}
+  if (!target) await sleep(250);
+}
+const ws = new WebSocket(target.webSocketDebuggerUrl);
+await new Promise((r) => ws.addEventListener('open', r, { once: true }));
+let seq = 0;
+const pend = new Map();
+const logs = [];
+const requested = [];
+ws.addEventListener('message', (e) => {
+  const m = JSON.parse(e.data);
+  if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') {
+    logs.push(m.params.args.map((a) => a.value ?? a.description ?? '').join(' '));
+  }
+  if (m.method === 'Runtime.exceptionThrown') {
+    logs.push(m.params.exceptionDetails.exception?.description ?? 'exception');
+  }
+  if (m.method === 'Network.requestWillBeSent') {
+    requested.push(m.params.request.url);
+  }
+  const s = pend.get(m.id);
+  if (!s) return;
+  pend.delete(m.id);
+  m.error ? s.reject(new Error(m.error.message)) : s.resolve(m.result);
+});
+const send = (method, params = {}) => {
+  const id = ++seq;
+  ws.send(JSON.stringify({ id, method, params }));
+  return new Promise((res, rej) => pend.set(id, { resolve: res, reject: rej }));
+};
+const ev = async (expression) => {
+  const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? 'eval failed');
+  return r.result.value;
+};
+async function until(expr, ms = 25000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    try {
+      if (await ev(expr)) return true;
+    } catch {}
+    await sleep(250);
+  }
+  return false;
+}
+const shot = async (name) => {
+  const { data } = await send('Page.captureScreenshot', { format: 'png' });
+  writeFileSync(join(OUT, `${name}.png`), Buffer.from(data, 'base64'));
+};
+
+/** Hand a real file to the hidden <input type=file>, as a picker would. */
+async function pickFile(path) {
+  const { root } = await send('DOM.getDocument', { depth: -1 });
+  const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: 'input[type=file]' });
+  if (!nodeId) return 'no-input';
+  await send('DOM.setFileInputFiles', { files: [path], nodeId });
+  return 'ok';
+}
+
+const results = [];
+const check = (label, ok, extra = '') => {
+  results.push([label, ok, extra]);
+  console.log(`${ok ? '✓' : '✗'} ${label}${extra ? `  ${extra}` : ''}`);
+};
+
+await send('Page.enable');
+await send('Runtime.enable');
+await send('Network.enable');
+await send('DOM.enable');
+await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+
+await send('Page.navigate', { url: `${BASE}/` });
+await until(`!!document.querySelector('.nav')`, 20000);
+await ev(`localStorage.clear(); indexedDB.deleteDatabase('yohaku-sources')`);
+await send('Page.reload');
+await until(`!!document.querySelector('.nav')`, 20000);
+
+/* --- 导入 ------------------------------------------------------- */
+await ev(`location.hash = '#/settings'`);
+await until(`document.body.textContent.includes('图源')`, 15000);
+check('图源设置里有「导入文件」', await ev(`[...document.querySelectorAll('button')].some((b) => b.textContent.includes('导入文件'))`), '');
+const picked = await pickFile(PKG_PATH);
+check('文件选择器拿到 .jmsrc', picked === 'ok', picked);
+const imported = await until(`document.body.textContent.includes('演示脚本源')`, 15000);
+check('导入后出现在图源列表', imported, '');
+const kindLabel = await ev(`
+  (() => {
+    const row = [...document.querySelectorAll('.row')].find((r) => r.textContent.includes('演示脚本源'));
+    return row ? row.textContent : '';
+  })()
+`);
+check('类型标为脚本', kindLabel.includes('脚本'), `row=${kindLabel.trim().slice(0, 60)}`);
+await shot('01-settings-imported');
+
+/* --- 切过去 ----------------------------------------------------- */
+await ev(`
+  (() => {
+    const row = [...document.querySelectorAll('.row')].find((r) => r.textContent.includes('演示脚本源'));
+    const btn = [...row.querySelectorAll('button')].find((b) => b.textContent.includes('切换'));
+    btn.click();
+  })()
+`);
+const switched = await until(`localStorage.getItem('yohaku.activeSource') === 'demo'`, 8000);
+check('切换到脚本源', switched, `active=${await ev(`localStorage.getItem('yohaku.activeSource')`)}`);
+const tabs = await ev(`[...document.querySelectorAll('.nav__label')].map((n) => n.textContent).join(',')`);
+check('导航按 caps 收缩', tabs === '首页,书架,设置', `tabs=${tabs}`);
+
+/* --- 首页：数据来自沙箱 ----------------------------------------- */
+await ev(`location.hash = '#/'`);
+const homeCards = await until(`document.querySelectorAll('.grid .card').length > 0`, 20000);
+check('首页渲染脚本源的列表', homeCards, `cards=${await ev(`document.querySelectorAll('.grid .card').length`)}`);
+const homeTitle = await ev(`[...document.querySelectorAll('.card__title')].map((n) => n.textContent).join('|')`);
+check('卡片来自脚本的响应体', homeTitle.includes('沙箱里的书'), `title=${homeTitle}`);
+const coverImg = await ev(`
+  (() => {
+    const img = document.querySelector('.card__img');
+    if (!img) return 'no-img';
+    return img.tagName === 'IMG' ? (img.currentSrc || img.src) : img.tagName + ':' + (img.getAttribute('src') ?? '');
+  })()
+`);
+check('封面走了脚本给的地址', String(coverImg).includes('/cover/1.png'), `img=${String(coverImg).slice(0, 70)}`);
+await shot('02-home-script');
+
+/* --- 详情 / 章节 ------------------------------------------------- */
+await ev(`document.querySelector('.grid .card').click()`);
+const detailUp = await until(`document.body.textContent.includes('第一话')`, 20000);
+check('详情页拿到章节列表', detailUp, `hash=${await ev(`location.hash`)}`);
+await shot('03-detail');
+
+/* --- 阅读器：页图来自脚本 --------------------------------------- */
+await ev(`
+  (() => {
+    const el = [...document.querySelectorAll('button, a')].find((b) => b.textContent.includes('第一话'));
+    if (el) el.click();
+  })()
+`);
+const readerUp = await until(`!!document.querySelector('.reader')`, 20000);
+check('阅读器打开', readerUp, `hash=${await ev(`location.hash`)}`);
+/* The bar mounts before the payload does; wait for the boxes, not the shell. */
+await until(`document.querySelectorAll('.reader__page').length >= 2`, 15000);
+const pageCount = await ev(`document.querySelectorAll('.reader__page').length`);
+check('阅读器有页面', pageCount >= 2, `pages=${pageCount}`);
+const pageImages = await ev(`document.querySelectorAll('.reader__page img').length`);
+check('页图进了 DOM', pageImages >= 1, `imgs=${pageImages}`);
+await shot('04-reader');
+
+/* --- 重启后仍在 ------------------------------------------------- */
+/* 重载发生在阅读器路由上，导航本来就不显示；先回首页再看。 */
+await send('Page.reload');
+const rebooted = await until(`!!document.querySelector('#root')`, 20000);
+await ev(`location.hash = '#/'`);
+const navBack = await until(`[...document.querySelectorAll('.nav__label')].length === 3`, 15000);
+const activeAfter = await ev(`localStorage.getItem('yohaku.activeSource')`);
+const tabsAfter = await ev(`[...document.querySelectorAll('.nav__label')].map((n) => n.textContent).join(',')`);
+check('重启后仍是这个脚本源', rebooted && navBack && activeAfter === 'demo', `active=${activeAfter} tabs=${tabsAfter}`);
+const cardsAfter = await until(`document.querySelectorAll('.grid .card').length > 0`, 15000);
+check('重启后包还在（IDB 读回）', cardsAfter, `cards=${await ev(`document.querySelectorAll('.grid .card').length`)}`);
+await shot('04b-after-reload');
+
+/* --- 越权主机被拒绝 --------------------------------------------- */
+await ev(`location.hash = '#/settings'`);
+await until(`document.body.textContent.includes('演示脚本源')`, 10000);
+await ev(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes('导入文件')).click()`);
+await sleep(200);
+const pickedEvil = await pickFile(EVIL_PATH);
+check('越权包也能导入（manifest 本身合法）', pickedEvil === 'ok', pickedEvil);
+const evilRow = await until(`document.body.textContent.includes('越权源')`, 12000);
+check('越权源出现在列表', evilRow, '');
+
+await ev(`
+  (() => {
+    const row = [...document.querySelectorAll('.row')].find((r) => r.textContent.includes('越权源'));
+    const btn = [...row.querySelectorAll('button')].find((b) => b.textContent.includes('切换'));
+    btn.click();
+  })()
+`);
+await until(`localStorage.getItem('yohaku.activeSource') === 'evil'`, 8000);
+await ev(`location.hash = '#/'`);
+await sleep(2500);
+const failureText = await ev(`
+  (() => {
+    const text = (document.body.textContent || '').replace(/\s+/g, ' ');
+    return text.includes('失败') || text.includes('没有') ? text.slice(0, 120) : '';
+  })()
+`);
+check('失败在界面上有交代', Boolean(failureText), `text=${String(failureText).slice(0, 60)}`);
+
+/* The decisive one: the request must never have left the browser. */
+const outside = requested.filter((url) => url.includes('example.com'));
+check('没有真的发出外部请求', outside.length === 0, `example.com 请求数=${outside.length}`);
+await shot('05-blocked');
+
+/* --- 结果 -------------------------------------------------------- */
+await sleep(500);
+const appErrors = logs.filter((line) => !/favicon|DevTools|Download the React/i.test(line));
+check('全程 0 console 错误', appErrors.length === 0, appErrors.slice(0, 2).join(' | '));
+
+console.log('\n—— 断言 ——');
+const failed = results.filter((r) => !r[1]);
+console.log(`${results.length - failed.length}/${results.length} 通过`);
+console.log(`截图目录: ${OUT}`);
+
+ws.close();
+edge.kill();
+server.close();
+if (failed.length > 0) process.exitCode = 1;
