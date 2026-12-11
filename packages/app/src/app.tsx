@@ -57,7 +57,6 @@ export function App() {
 function AppView() {
   const route = useRoute();
   const routeKey = routeToHash(route);
-  const { toast } = useApp();
   const active = useActiveSource();
 
   /* A tab the new source cannot serve is not a place to leave the user. The
@@ -81,14 +80,10 @@ function AppView() {
 
   /*
    * The system back gesture on the entry screen shrinks the app instead of
-   * quitting it. That is silent on its own — the press looks ignored — so the
-   * native side raises this event and the app answers with a toast.
+   * quitting it — see `pressHome`. There is no toast to go with it: the task
+   * is already on its way out, so anything the app draws is gone before it can
+   * be read.
    */
-  useEffect(() => {
-    const onHint = () => toast('再按一次返回键退出');
-    window.addEventListener('yohaku:back-hint', onHint);
-    return () => window.removeEventListener('yohaku:back-hint', onHint);
-  }, [toast]);
 
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const appRef = useRef<HTMLDivElement | null>(null);

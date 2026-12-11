@@ -34,25 +34,17 @@ export function registerBackHandler(handler: BackHandler): () => void {
   };
 }
 
-/** Time window in which a second press on the entry screen exits the app. */
-const EXIT_WINDOW_MS = 2200;
-let lastHomePress = 0;
-
 /**
- * Ask the app to leave, or to shrink.
+ * Leaving the entry screen.
  *
- * Android's own convention is "the first press goes home, the second one
- * leaves": quitting on a single press reads as a crash to anyone who is used to
- * a browser or any other app. `minimizeApp` is the polite version of that.
+ * "Press twice to quit" does not survive contact with a device: the first
+ * press minimises the task, so the second one is delivered to whatever app is
+ * now in front and can never reach this handler — the promise the toast made
+ * was unkeepable (measured on a Pixel-style Android 12 build). What is left is
+ * the plain Android behaviour: back at the root puts the app away and keeps it
+ * in recents, where the user can swipe it out if they really mean it.
  */
 async function pressHome(): Promise<void> {
-  const now = Date.now();
-  if (now - lastHomePress < EXIT_WINDOW_MS) {
-    await App.exitApp();
-    return;
-  }
-  lastHomePress = now;
-  window.dispatchEvent(new CustomEvent('yohaku:back-hint'));
   await App.minimizeApp();
 }
 
