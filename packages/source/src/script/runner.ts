@@ -104,11 +104,19 @@ export class ScriptError extends Error {
 /* ------------------------------------------------------------------ */
 
 /**
- * The wasm build is loaded once per session, lazily.
+ * The interpreter is loaded once per session, lazily.
  *
- * It is ~500 KB, and a reader that has never imported a script source should
- * not pay for it: the dynamic import keeps it in its own chunk, so it only
- * arrives the first time a `.ysrc` actually runs.
+ * Deliberately the *singlefile* build: the wasm sits inside the JS chunk as
+ * base64 instead of being fetched at run time. The wasmfile build works in a
+ * browser served over http, and fails in the desktop shell, where the bundle
+ * comes from a custom protocol and the fetch is aborted — the reader reports
+ * "both async and sync fetching of the wasm failed", which is emscripten's
+ * way of saying it never got the bytes. Nothing about that is fixable from
+ * here: prompts, CSP and MIME headers are all on the other side of a protocol
+ * we do not control. Inlining removes the request instead of negotiating it.
+ *
+ * The cost is ~800 KB of base64 in a chunk that a reader without script
+ * sources never downloads, so the lazy import still earns its keep.
  */
 let modulePromise: Promise<QuickJSWASMModule> | null = null;
 
@@ -116,11 +124,11 @@ async function loadQuickJS(): Promise<QuickJSWASMModule> {
   if (!modulePromise) {
     modulePromise = (async () => {
       const core = await import('quickjs-emscripten-core');
-      const variant = (await import('@jitl/quickjs-wasmfile-release-sync')).default;
+      const variant = (await import('@jitl/quickjs-singlefile-browser-release-sync')).default;
       return core.newQuickJSWASMModuleFromVariant(variant);
     })().catch((error: unknown) => {
-      /* A failed load must not be cached: a flaky first fetch would otherwise
-         make script sources permanently unavailable for the session. */
+      /* A failed load must not be cached: a bad chunk would otherwise make
+         script sources permanently unavailable for the session. */
       modulePromise = null;
       throw error;
     });
