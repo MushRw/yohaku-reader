@@ -2,6 +2,8 @@
 
 一个自带离线能力的漫画阅读器。名字取自「余白」——漫画分格之间的那片空白。
 
+> 接手开发先看 [HANDOVER.md](HANDOVER.md)：仓库地图、源维度约定、体检与 CI、已知缺口。
+
 Yohaku 不绑定任何一个站点。装好之后它只知道一件事：你指定给它看的那个漫画文件夹。
 
 - **本地文件夹**：随包提供，也是默认源。在图源设置里选一个（或多个）目录，图片文件夹和
@@ -38,7 +40,8 @@ npm run pack:site      # → out/yohaku-site.ysrc
 
 `npm run check` 是端到端体检：它起一个无头 Edge，把「换源 → 详情 → 阅读 → 下载 → 追更」这些
 必须真的点一遍的路径走完（脚本在 `scripts/checks/`）。需要先 `npm run build`；想一次做完用
-`npm run check:all`。单跑一项加 `-- --only=<脚本名片段>`，例如 `-- --only=download`。
+`npm run check:all`。单跑一项用 `node scripts/checks/run.mjs --files=<脚本名片段>`，
+例如 `--files=download`（Windows PowerShell 下别走 `npm run check -- …`，`--` 会被吞掉）。
 
 | 目标 | 产物 |
 |---|---|

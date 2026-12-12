@@ -10,7 +10,7 @@
  *     headers and the page origin (`http://tauri.localhost`) is not theirs, so a
  *     plain renderer fetch fails for page bytes — the same wall Android hits.
  *  2. Two transports are tried in order: a loopback HTTP server the Rust side
- *     runs on 127.0.0.1 (`/__yohaku/fetch`), then Tauri IPC (`jm_http`). The loopback
+ *     runs on 127.0.0.1 (`/__yohaku/fetch`), then Tauri IPC (`yohaku_http`). The loopback
  *     path is primary because it needs no injected global and no permission
  *     grant — an earlier build silently skipped the whole bridge when
  *     `window.__TAURI__` happened to be missing at bundle-eval time.

@@ -1,0 +1,401 @@
+# Yohaku 交接文档
+
+> 更新：2026-12-12，`main @ fa9348f`，CI 三平台绿。写给接手的开发者，或者下一个 agent。
+>
+> 用户视角看 [README.md](README.md)；写图源看 [SOURCE-FORMAT.md](SOURCE-FORMAT.md)。
+> 本文是**仓库内部**的地图：为什么这样分层、哪些地方改错会静默坏、现在缺什么。
+
+---
+
+## 0. 一分钟版本
+
+Yohaku（余白）是一个自带离线能力的漫画阅读器。它**不绑定站点**：安装包里没有站点身份，
+站点只是用户可以导入的一份 `.ysrc`（或者一个 OPDS 地址，或者桌面上的一个文件夹）。
+
+现在能做的事：
+
+- **三类图源**：本地文件夹（仅桌面壳）、OPDS、脚本源（`.ysrc`，QuickJS 沙箱）。
+- **离线**：读过的章节自动缓存、手动下载永久保留，按源隔离，删源后下载仍可读。
+- **书架**：最近阅读、追更（读一章即追，章节数变多就提醒）、下载分组。
+- **发现**：最新 / 搜索 / 分类 / 推荐 —— 取决于源声明的 `caps`。
+- **三平台**：Android（Capacitor）、Windows（Tauri）、Linux（Tauri）；iOS 有工程但没接 CI。
+
+三条贯穿全仓库的约束：
+
+1. **仓库里不能有站点身份**（主机、盐、客户端版本）。盐和客户端版本只在本地 `site.ts`
+   及其渲染出的 `sources/site/main.js` 里，两者都 gitignored，CI 从 `SITE_PROFILE_B64` 注入。
+   ⚠️ 唯一例外是 `sources/site/manifest.json` 的主机白名单，见第 8 节第 1 条。
+2. **id 只在源内唯一**。存储键、路由、封面、离线库、追更都必须带源，漏一处就是静默串号。
+3. **能力由 `caps` 声明**，UI 只能看 `caps` 决定入口，不能靠“调用一下试试”。
+
+---
+
+## 1. 仓库地图
+
+```
+packages/
+  site-api/       @yohaku/site    站点协议的纯逻辑：签名、加密、分页、类型、追更计数
+  source/         @yohaku/source  图源契约 + 三个 provider + zip 读取 + 脚本宿主协议
+  app/            @yohaku/app     React SPA（Vite），存储/离线/路由/UI 全在这里
+  desktop-tauri/  Tauri 2 壳：loopback HTTP 桥、本地文件夹扫描、窗口
+  desktop/        旧 Electron 壳，手动 workflow 才用，保留作后备
+sources/site/     站点图源的模板 main.js.in + manifest.json（盐不在里面，主机白名单见第 8 节）
+examples/demo/    可以导入的最小脚本源
+scripts/          打包、注入、版本同步、端到端检查
+.github/workflows/ android / linux / windows-tauri（+ 手动的 windows Electron）
+```
+
+每个包的职责边界：
+
+- **`@yohaku/site` 不认识 Source**。它只知道“站点 API 长什么样”。脚本源也复用它
+  （签名、`seriesSnapshot` 等），所以它不能引用 app。
+- **`@yohaku/source` 不认识 React**。它定义 `Source`、三个 provider、`.ysrc` 的读包与校验。
+- **`app` 不认识具体站点**。它只通过 `activeSource()` 拿一个 `Source`，然后问列表/详情/章节/页。
+
+---
+
+## 2. 一次阅读的数据流
+
+```
+页面组件
+  └─ activeSource()                    // lib/active.ts，每次 render 重新读
+       └─ Source（local | opds | script）
+            ├─ latest / search / album / chapters / pages / cover
+            └─ 具体实现：本地扫描 / OPDS XML / QuickJS 沙箱
+```
+
+- 页面**不留模块级 `source` 变量**。切源时 `App` 把源 id 拼进页面 key 重挂，
+  旧页面带着缓存和 in-flight 请求一起消失。
+- 阅读器先查 IndexedDB（完整或半截下载），再查内存 payload 缓存，最后才走 `pages()`。
+- 图片字节：浏览器走 `fetch`（受 CORS 限制），Android 走 `CapacitorHttp`，桌面走 Tauri
+  的 loopback 桥（`/__yohaku/fetch`，另一个请求路径是 IPC `yohaku_http`）。
+
+---
+
+## 3. 图源框架
+
+### 3.1 契约
+
+`packages/source/src/types.ts` 是唯一的契约。要点：
+
+- **方法总是存在**，不支持时返回空列表或抛 `UnsupportedSourceError`。
+  这样调用点不用到处判断“方法在不在”。
+- **`caps` 决定 UI 入口**。`caps.search=false` 就不该出现搜索页；`caps.hotTags=false`
+  就不该去问热搜。**踩过**：搜索页曾经无条件调用 `hotTags()`，一个“能搜索但没热搜”的
+  脚本源抛出“不支持”，整页进了错误屏。现在的写法是先看 `caps.hotTags`。
+- **分页用 cursor**，不用页码。`PageRequest { index, cursor }`，`next` 缺省 = 没有下一页。
+- `pages()` 返回 `ReadPayload`（页面数组、`scramble_id`、`series_id`），不是 URL 列表。
+  阅读器、离线库、追更都依赖这个形状。
+
+### 3.2 三类实现
+
+| 类型 | 代码 | 能做什么 | 限制 |
+|---|---|---|---|
+| 本地文件夹 `local` | `packages/source/src/providers/local.ts` + `packages/app/src/lib/local-library.ts` + Rust | 扫一个目录，图片文件夹成书 | **只在 Tauri 桌面壳里可用**；浏览器/Android 上 `root` 永远为空 |
+| OPDS `opds_*` | `providers/opds.ts` | Atom 目录、CBZ 下载、Basic Auth | 凭据明文存 localStorage（自托管 LAN 的取舍，设置页有说明） |
+| 脚本 `.ysrc` | `source/script/*` + `app/src/lib/script-*.ts` | manifest 声明的任意 HTTP JSON 接口 | QuickJS 沙箱，无 DOM/网络，所有请求由宿主代发 |
+
+脚本源的关键约定：
+
+- 包是一个 zip（只存不压），后缀 `.ysrc`；`manifest.json` + `main.js`（+ 可选 icon/README）。
+- `manifest.hosts` 是**网络白名单**；请求白名单外的主机会在宿主侧直接报错，不会发出去。
+- 脚本里的 `yohaku.store` 是**这个源私有的** localStorage 盒子（`yohaku.source.<id>.store`），
+  应用读不到，所以账号会话不会串源。
+- `main.js` 最后一行必须是**对象表达式**，不是 `module.exports`。
+- 未知 manifest 字段会被拒绝（拼写错误应该报错，而不是“装上了但永远请求不到”）。
+
+### 3.3 站点源为什么是文件
+
+站点需要签名 + 响应用盐解密。盐不能进仓库，于是：
+
+```
+sources/site/main.js.in     提交的模板：协议、占位符，无秘密
+        │  scripts/build-site-source.mjs（读本机 site.ts）
+        ▼
+sources/site/main.js        gitignored，带真实主机/盐
+        │  scripts/pack-source.mjs
+        ▼
+out/yohaku-site.ysrc        用户在图源设置里导入
+```
+
+- `packages/site-api/src/site.ts` 由 `npm install` 从 `site.example.ts` 复制而来，**永不提交**。
+- `npm run site:check` 在占位档案上非零退出。
+- `packages/site-api/scripts/check-bundle.mjs` 是**反向断言**：站点主机/盐出现在 web bundle 里
+  就是失败。CI 每个平台都跑。
+- 热搜接口是匿名的：`request('hot_tags', { anonymous: true })`。带过期会话会被 401。
+
+---
+
+## 4. 源维度（最容易写错的地方）
+
+专辑/章节 id 是稠密整数，两本书库都会有 `12345`。凡是活过一次会话的东西都要带源。
+
+### 4.1 存储键
+
+| 键 | 内容 |
+|---|---|
+| `yohaku.activeSource` | 当前选中源 id |
+| `yohaku.disabledSources` | 停用源黑名单（JSON 数组），没有 per-source 开关，避免迁移 |
+| `yohaku.sources` | OPDS 源列表（id/name/url/凭据） |
+| `yohaku.prefs` | 阅读偏好、缓存上限、主题等 |
+| `yohaku.recent` | 本机阅读历史，每条带 `source` |
+| `yohaku.follows` | 追更列表，每条带 `source` |
+| `yohaku.progress.<scoped id>` | 章节读到哪里 |
+| `yohaku.source.<id>.store` | 脚本源私有键值盒 |
+| `yohaku.localRoot` | 桌面文件夹源的根目录 |
+| `yohaku.search.history` / `yohaku.theme` / `yohaku.lastUser` | 搜索历史、主题、上次账号名 |
+
+`storageId(source, id)` 的规则（`lib/keys.ts`）：
+
+- `source === 'site'`（`DEFAULT_SOURCE`）→ **不加前缀**，保留旧安装的进度/历史。
+- 其它源 → `source::id`。
+
+⚠️ `DEFAULT_SOURCE = 'site'` 是历史包袱：它是“键早于源层”的那个源，不是“当前源”。
+本地源的 id 是 `local`。
+
+### 4.2 路由
+
+`lib/router.ts` 的 `srcParam(source)` 给详情/阅读路由加 `?src=`。默认源省略，保持裸 hash。
+从**任何本地记录**跳出去（历史、追更、下载行、阅读器翻章）都必须带源的 id，否则会落到
+当前源的同号作品——另一个本子。
+
+> **疑似漏洞（未修）**：`srcParam('site')` 返回 `undefined`，而 `routeSource(undefined)`
+> 解析成**当前源**。站点源 id 正是 `site`，所以当用户切到别的源（或删掉站点源）后，
+> 站点下载过的章节/历史会以裸路由打开，落进当前源。
+> 现有检查 `offline-source-check.mjs` 用 `srcParam('site') === undefined` 把这个行为固化了。
+> 建议修法：`srcParam` 只对 `undefined` 返回裸 hash；把那条断言改成“任何有来源的记录都写 src”，
+> 然后补一条“删掉站点源后它的下载仍能打开”的 e2e。
+
+### 4.3 离线库
+
+`lib/offline.ts`，IndexedDB `yohaku-offline`：
+
+- v2，`pages` 主键 `[source, albumId, index]`，`chapters` 主键 `[source, id]`。
+- v1 的两个 store 在 upgrade 时**直接删除重建**，不迁移：v1 记录没有 source 字段，
+  猜“内置源”只会在真正需要它的机器上错。
+- 删除 `.ysrc` 只删源，不删已下载的字节；打开时用 `routeSource(src)` 的“已移除源”替身，
+  读本地 payload 可以，联网则明确报“图源已移除”。
+
+### 4.4 追更
+
+`lib/follows.ts`：
+
+- **读一章 = 追更**。只浏览详情不创建条目（详情页的 `markFollowSeen` 只在已存在时更新）。
+- 检查 = 对每个追更调 `album(id)`，比较 `album.series` 的长度；`series` 少于 2 条视为单行本，丢弃。
+- 首次检查（`total === 0`）只建立基准，不把已有章节报成新章。
+- 每 6 小时一次、最多 30 本、3 并发；失败保留旧数字（断网不等于完结）。
+- 打开详情即“已看到”，徽标清零；`total` 记的是用户确认过的数量，不是最新数量。
+
+---
+
+## 5. 身份与命名
+
+改名已经做完，规则如下（新增代码必须一致）：
+
+| 东西 | 值 |
+|---|---|
+| 产品名 | Yohaku（余白） |
+| npm scope | `@yohaku/site`、`@yohaku/source`、`@yohaku/app` |
+| 包目录 | `packages/site-api`（包名是 site，目录不是） |
+| Android | `com.yohaku.reader`，Java 路径 `com/yohaku/reader` |
+| Tauri | `com.yohaku.desktop`，产物 `Yohaku.exe` / `Yohaku-windows-setup.exe` / `Yohaku-linux-*` / `Yohaku-android.apk` |
+| 存储 | `yohaku.*`；IDB `yohaku-offline` / `yohaku-sources` |
+| 原生桥 | loopback `/__yohaku/*`；IPC 命令 `yohaku_http` / `yohaku_log` / `yohaku_local_*` |
+| 脚本源 | 扩展名 `.ysrc`，guest 全局 `yohaku` |
+
+自查：
+
+```powershell
+Get-ChildItem packages/*/src -Recurse -File | Select-String -Pattern 'jm_|jm-|jmsrc|jmcomic'
+```
+
+`git grep` 更彻底（会覆盖脚本、工作流和数据文件，不只是 `src`）：
+
+```bash
+git grep -n -I -E 'jm_|jm-|jmsrc|jmcomic'
+```
+
+改名后已无命中；新增代码若引入这些前缀，说明某处又绑定了旧站点。
+
+---
+
+## 6. 日常开发
+
+### 6.1 命令
+
+```bash
+npm install                 # 同时把 site.example.ts 复制成 site.ts（占位）
+npm run build               # site → source → app
+npm run dev                 # Vite，仅 web 预览（没有原生桥，图片会受 CORS 限制）
+npm test                    # node --test，22 个单测
+npx tsc --noEmit -p packages/app/tsconfig.json
+```
+
+站点源打包（需要真实 `site.ts`）：
+
+```bash
+npm run pack:site           # → out/yohaku-site.ysrc
+node scripts/pack-source.mjs examples/demo out/demo.ysrc
+```
+
+版本：
+
+```bash
+npm run version:sync 1.1.0  # 写进 app/package.json、Tauri、Cargo、Gradle、lock
+npm run version:check       # CI 用它查漂移
+```
+
+`packages/app/package.json` 是版本的唯一来源。
+
+### 6.2 提交前三件套
+
+1. `npm run build`
+2. `npx tsc --noEmit -p packages/app/tsconfig.json`
+3. `npm test`（22/22；`integration.test.mjs` 默认 **skip**，要真实站点请 `npm run test:live`）
+
+改到 UI/缓存/路由/离线时，再加：
+
+```bash
+npm run check               # 9 项端到端，约 2 分钟；需要先 build
+npm run check:all           # build + check
+node scripts/checks/run.mjs --files=follows,download
+```
+
+> 过滤参数别写成 `npm run check -- --files=…`：Windows PowerShell 5.1 会吃掉 `--`，
+> npm 就把参数当自己的配置，结果仍是跑全部。直接调 `node` 最稳。
+
+### 6.3 端到端体检的规矩
+
+- 每个 `scripts/checks/*.mjs` 必须**收集断言**并以 `process.exit(失败数 ? 1 : 0)` 结束。
+  `run.mjs` 只认退出码。**一个不会失败的检查不是检查**——2026-12-12 有三份脚本只打印
+  不退出码，全套报 9/9 而实际全 ✗。
+- 检查会起无头 Edge、走真实 DOM。图片请求、文件选择器、IndexedDB 都是真的。
+- **只在 Windows 上能跑**：脚本里写死了 Edge 路径（`run.mjs` 虽然支持 `EDGE`，各脚本没有）。
+- 需要 `packages/app/dist`；`run.mjs` 自动注入 `EDGE_NO_PROXY=1`（本机 MITM 代理会挡
+  `127.0.0.1`；无头 Edge 又不读系统代理环境变量）。
+- 本机 Vite/静态服务绑 `localhost`（`::1`），用 `127.0.0.1` 可能被拒；检查脚本自己起的
+  服务绑 `127.0.0.1`，所以两边都存在，改地址时注意。
+
+现有 9 项：
+
+| 脚本 | 证明什么 |
+|---|---|
+| `offline-source-check` | 离线库按源隔离、删源后下载可读、路由带源 |
+| `sources-check` | OPDS 添加 → 浏览 → 详情 → 阅读（CBZ 两页解码） |
+| `active-source-check` | 切源、停用、caps 决定的导航 |
+| `script-source-check` | `.ysrc` 导入、沙箱请求、越权拦截、热搜/无热搜两种搜索页 |
+| `follows-check` | 详情不追更、读一章进列表、基准、+2 提醒、清零、取消 |
+| `download-groups` | 下载分组、折叠、数字序、整组删除确认 |
+| `download-flow-check` | 真下载 → IndexedDB → 离线 blob 阅读 |
+| `layout-check` | 设置行对齐、封面占位 |
+| `windows-desktop-check` | 桌面布局、比例、无横向溢出 |
+
+---
+
+## 7. CI 与发布
+
+| workflow | 触发 | 产物 |
+|---|---|---|
+| `android.yml` | push main / 手动 | `Yohaku-android.apk`（签名并校验证书指纹） |
+| `linux.yml` | push main（路径过滤）/ 手动 | `.deb` + `.AppImage` + tar.gz |
+| `windows-tauri.yml` | push main（路径过滤）/ 手动 | NSIS 安装包 + 便携 exe + `yohaku-site.ysrc` |
+| `windows.yml` | 手动 | 旧 Electron 安装包（后备） |
+
+- 全部发布到同一个 prerelease `builds`，每次 `--clobber` 覆盖，不累积。
+- Secrets：`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`SITE_PROFILE_B64`。
+  缺任何一个，写档案/签名步骤会直接失败。
+- Android 证书指纹钉在 `android.yml`：`338da470…125d98`。换 keystore 必须同一个提交改这里，
+  否则签完名才被拦。keystore 本体在 `packages/app/android/keystore/`（gitignored）。
+- CI **不跑** `npm test`、也不跑 `npm run check`（检查需要 Windows + 无头 Edge）。
+  回归靠本地三件套 + check。
+- `check-bundle.mjs` 在每个平台跑：确认 web bundle 里没有站点身份。
+
+---
+
+## 8. 已知缺口 / 建议下一步
+
+按优先级：
+
+1. **`sources/site/manifest.json` 仍提交着真实主机名**。`main.js.in` 只把三个盐做成占位符，
+   但 manifest 的 `hosts` 白名单是写死的（十几条：上游对象存储、图片 CDN、API 代理），
+   与第 0 节第 1 条冲突；`check-bundle.mjs` 只扫 web bundle，覆盖不到源包。
+   建议把 `hosts` 收进 `SiteProfile`，`manifest.json` 改成 `.in` 模板在打包时渲染。
+   代价：本机 `site.ts`、`SITE_PROFILE_B64` 和 Windows workflow 的 pack 步骤要一起改，
+   改完必须跑一次 Windows 打包验证 `.ysrc` 里确实是真实白名单。
+2. **`srcParam('site')` 会把站点记录路由到当前源**（见 4.2）。站点源被删或切走后，
+   它的下载/历史可能打不开。建议先补一条 e2e 复现，再改 `srcParam` 语义。
+3. **Android 上没有可用的默认源**。本地文件夹源只在桌面壳实现（`local-library.ts` 顶部注释），
+   Android 新装且没导入 `.ysrc`/OPDS 时首页是空的。产品上需要 SAF/媒体库，或者首装引导。
+4. **发布物不一致**：Windows 的 release 目录带 `yohaku-site.ysrc`，Android/Linux 不带。
+   用户要在手机上导入站点源，得自己从别处拿到 `.ysrc`。
+5. **README 两处与实现不符**：
+   - “选一个（或多个）目录”：本地源只有一个 `yohaku.localRoot`，是单目录；
+   - “CBZ/ZIP 压缩包都能读”：Rust 的 `yohaku_local_scan` 尚未列压缩包
+     （`ARCHIVE_EXTS` 还标着 `dead_code`），只有图片目录。
+6. **`UI-TODO.md` 是旧架构的评审**（2026-11-15，站点/账号还在应用层时写的）。
+   两批“已完成”仍然有参考价值，但涉及账号/站点的条目要按“源能力”重读。
+7. **iOS 未接 CI**：`packages/app/package.json` 有 `ios:*` 脚本，没有 workflow，没验证。
+8. **真机回归缺失**：安卓返回键、后台恢复、Tauri 桥的日志路径，都只在无头 Edge 里验证过。
+   上手后建议先在三台真机上走一遍“导入源 → 阅读 → 下载 → 断网”。
+9. **Electron 壳**只保留手动 workflow；如果确定不再需要，可以删掉 `packages/desktop` 和
+   `windows.yml`，减少一个要同步的壳。
+
+---
+
+## 9. 本机环境坑（Windows）
+
+- PowerShell 5.1 **不支持 `&&`**，也没有 `cd /d`。用 `;` 和 `$env:X='1'`。
+- 长命令别接 `Select-Object -Last N`：它会缓冲到进程结束，看起来像卡死。要落盘就用
+  `cmd /c "node ... > .build\log 2>&1"`；`*>` 会按控制台编码重写，中文变乱码。
+- 无头 Edge 不读环境变量代理：本机开加速器时必须给 `EDGE_NO_PROXY=1`（`run.mjs` 已注入）。
+- Node v22：`.ts` 直接 import 需要 `--experimental-strip-types`（`npm test` 已加）。
+- Windows 的 `child.kill()` 只杀直接子进程；脚本收尾用 `taskkill /T /F` + 显式 `process.exit`，
+  否则 npm→vite 的孙进程会拖住事件循环。
+- 推送：加速器开着时裸 `git push` 可用（仓库级 `http.sslVerify false`）；历史已统一，
+  **不要 force**。
+
+---
+
+## 10. 文档地图
+
+| 文档 | 状态 | 说明 |
+|---|---|---|
+| `README.md` | 准 | 用户视角；第 8 节第 5 条列了两处 overclaim |
+| `SOURCE-FORMAT.md` | 准 | `.ysrc` 的公开格式，写新图源先看它 |
+| `examples/demo` | 准 | 最小脚本源，可直接打包导入 |
+| `UI-TODO.md` | 部分过期 | 11-15 的 UI 评审；按第 8 节第 6 条读 |
+| `.workbuddy/memory/` | 本机 | agent 的长期笔记，**gitignored**，clone 后没有 |
+| `HANDOVER.md` | 本文件 | 改架构时顺手更新第 4、8 节 |
+
+---
+
+## 11. 接手清单
+
+第一天：
+
+```bash
+npm install
+npm run build
+npx tsc --noEmit -p packages/app/tsconfig.json
+npm test
+npm run check
+npm run dev
+```
+
+然后把 `examples/demo` 打包、导入、读一章、下载、断网再读——这是最短的“我真的跑起来了”。
+
+需要向交付方要的东西：
+
+- 真实 `site.ts`（或 `SITE_PROFILE_B64`）。没有它，站点源只能打包出占位，`pack:site` 会拒绝。
+- Android keystore 的密码（`keystore.properties`），以及确认 GitHub secrets 与之一致。
+- GitHub 仓库写权限（CI 往 `builds` release 上传产物）。
+
+判断“没坏”的最短路径：
+
+1. 三件套全绿；
+2. `npm run check` **9/9**，且每个子脚本都打印了自己的断言（不是只有一行汇总）；
+3. 随便装一个 `.ysrc`，首页有卡片、详情有章节、阅读有图、下载后拔网还能翻。
+
+---
+
+如果这份文档和代码不一致，以代码为准，然后回来改文档——尤其是第 4 节和第 8 节。

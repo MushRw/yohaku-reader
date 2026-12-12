@@ -6,8 +6,12 @@
  * 定变得不可信。所以这里串行跑，谁失败就记下来，最后一起报。
  *
  *   npm run check               全部（需要先 npm run build）
- *   npm run check -- --only=follows,download
- *   npm run check -- --skip=windows
+ *   node scripts/checks/run.mjs --files=follows,download
+ *   node scripts/checks/run.mjs --skip=windows
+ *
+ * 过滤参数直接调 node，不要写成 `npm run check -- --files=…`：Windows PowerShell
+ * 5.1 会把 `--` 吃掉，npm 随后把 `--files` 当成自己的配置，脚本收到的参数是空的，
+ * 「只跑一项」就悄悄变成「跑全部」。`--only=` 还额外撞上 npm 自己的配置项。
  *
  * 脚本里用到的 `EDGE_NO_PROXY=1` 由这里统一注入：本机走 MITM 代理时，无头 Edge
  * 只认系统设置，直连的本地服务会被代理挡掉。
@@ -37,7 +41,7 @@ const ALL = [
 
 const args = process.argv.slice(2);
 const arg = (name) => args.find((a) => a.startsWith(`--${name}=`))?.split('=')[1];
-const only = arg('only')?.split(',').filter(Boolean);
+const only = (arg('files') ?? arg('only'))?.split(',').filter(Boolean);
 const skip = arg('skip')?.split(',').filter(Boolean) ?? [];
 
 if (!existsSync(DIST)) {
@@ -54,6 +58,12 @@ const chosen = ALL.filter(([, file]) => {
   if (skip.some((s) => file.includes(s))) return false;
   return true;
 });
+
+/* 选空不算成功：否则 `--files=拼错` 会打印 0/0 全过，看起来像一次体检。 */
+if (chosen.length === 0) {
+  console.error(`没有匹配的检查：files=${only?.join(',') ?? '(全部)'} skip=${skip.join(',') || '(无)'}`);
+  process.exit(1);
+}
 
 const results = [];
 for (const [label, file, opts] of chosen) {

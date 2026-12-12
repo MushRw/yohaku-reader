@@ -1,8 +1,8 @@
 /**
- * 脚本图源（.jmsrc）的端到端验证。
+ * 脚本图源（.ysrc）的端到端验证。
  *
  * 这个脚本要证明的是「用户自己带的文件能变成一个能读的图源」：
- *   1. 通过文件选择器导入一个 .jmsrc（zip：manifest + main.js + 图标）
+ *   1. 通过文件选择器导入一个 .ysrc（zip：manifest + main.js + 图标）
  *   2. 图源列表出现该源，类型显示为「脚本」
  *   3. 切过去之后，首页/详情/阅读器全部走沙箱里的脚本
  *   4. 脚本里 md5 / base64 与宿主的结果一致（跨边界的数据没走样）
@@ -122,7 +122,7 @@ const PACKAGE = makeZip([
   { name: 'main.js', data: MAIN_JS },
   { name: 'icon.png', data: PNG },
 ]);
-const PKG_PATH = join(OUT, 'demo.jmsrc');
+const PKG_PATH = join(OUT, 'demo.ysrc');
 writeFileSync(PKG_PATH, PACKAGE);
 
 /* A second package that asks for a host it did not declare. */
@@ -134,7 +134,7 @@ const EVIL_JS = `
   },
 });
 `;
-const EVIL_PATH = join(OUT, 'evil.jmsrc');
+const EVIL_PATH = join(OUT, 'evil.ysrc');
 writeFileSync(
   EVIL_PATH,
   makeZip([
@@ -211,7 +211,7 @@ const ALBUM = {
   name: '沙箱里的书',
   author: '某人',
   total_photos: 2,
-  description: '来自一个 .jmsrc',
+  description: '来自一个 .ysrc',
 };
 const FEED = { items: [{ id: '1', name: '沙箱里的书', total_photos: 2 }], next: undefined };
 const CHAPTERS = [{ id: '1-1', name: '第一话' }];
@@ -350,7 +350,7 @@ await ev(`location.hash = '#/settings'`);
 await until(`document.body.textContent.includes('图源')`, 15000);
 check('图源设置里有「导入文件」', await ev(`[...document.querySelectorAll('button')].some((b) => b.textContent.includes('导入文件'))`), '');
 const picked = await pickFile(PKG_PATH);
-check('文件选择器拿到 .jmsrc', picked === 'ok', picked);
+check('文件选择器拿到 .ysrc', picked === 'ok', picked);
 const imported = await until(`document.body.textContent.includes('演示脚本源')`, 15000);
 check('导入后出现在图源列表', imported, '');
 const kindLabel = await ev(`
