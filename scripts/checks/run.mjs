@@ -31,6 +31,7 @@ const ALL = [
   ['follows shelf', 'follows-check.mjs'],
   ['download list grouping', 'download-groups.mjs'],
   ['download, end to end', 'download-flow-check.mjs'],
+  ['settings gutter and cover placeholder', 'layout-check.mjs'],
   ['windows desktop layout', 'windows-desktop-check.mjs', { windowsOnly: true }],
 ];
 

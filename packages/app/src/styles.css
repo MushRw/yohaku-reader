@@ -1313,8 +1313,22 @@ a {
   place-items: center;
   width: 100%;
   height: 100%;
-  background: var(--bg-elev-2);
+  /* No cover is the common case right now, so this is a placeholder with a
+     little depth rather than a flat hole in the grid. */
+  container-type: size;
+  background:
+    radial-gradient(120% 90% at 30% 12%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 62%),
+    linear-gradient(160deg, var(--bg-elev-2), var(--bg-elev));
   color: var(--text-faint);
+}
+
+.img-fallback__initial {
+  font-size: min(42cqw, 40px);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  opacity: 0.55;
+  user-select: none;
 }
 
 /* Progress carried over from the local history. Accent-filled: the page count
@@ -5166,7 +5180,9 @@ html.theme-fade *::after {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 2px 0 10px;
+  /* Same gutter as `.rows`: the inputs sit in the same column as the rows
+     below them, instead of running into the screen edge. */
+  padding: 2px var(--pad) 10px;
 }
 
 .field {

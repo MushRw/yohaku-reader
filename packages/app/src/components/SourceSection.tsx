@@ -145,61 +145,63 @@ export function SourceSection() {
         </div>
       ) : null}
 
-      {list.map((source) => {
-        const enabled = enabledIds.has(source.id);
-        const isCurrent = source.id === current;
-        return (
-          <div className="row row--static" key={source.id} data-dim={enabled ? undefined : 'true'}>
-            <div className="row__label">
-              {/* The name is the browse affordance: it opens that source's own
-                  catalogue without switching the app over to it. */}
-              <button className="row__name" onClick={() => navigate({ name: 'source', id: source.id })}>
-                {source.name}
-                {isCurrent ? <span className="row__flag">当前</span> : null}
-              </button>
-              <div className="row__sub">
-                {KIND_LABEL[source.kind] ?? source.kind}
-                {enabled ? '' : ' · 已停用'}
+      <div className="rows">
+        {list.map((source) => {
+          const enabled = enabledIds.has(source.id);
+          const isCurrent = source.id === current;
+          return (
+            <div className="row row--static" key={source.id} data-dim={enabled ? undefined : 'true'}>
+              <div className="row__label">
+                {/* The name is the browse affordance: it opens that source's own
+                    catalogue without switching the app over to it. */}
+                <button className="row__name" onClick={() => navigate({ name: 'source', id: source.id })}>
+                  {source.name}
+                  {isCurrent ? <span className="row__flag">当前</span> : null}
+                </button>
+                <div className="row__sub">
+                  {KIND_LABEL[source.kind] ?? source.kind}
+                  {enabled ? '' : ' · 已停用'}
+                </div>
               </div>
+              {enabled && !isCurrent ? (
+                <button
+                  className="chip"
+                  onClick={() => {
+                    setActiveSource(source.id);
+                    toast(`已切换到 ${source.name}`);
+                  }}
+                >
+                  切换
+                </button>
+              ) : null}
+              <button
+                className={`switch${enabled ? ' switch--on' : ''}`}
+                role="switch"
+                aria-checked={enabled}
+                aria-label={`${enabled ? '停用' : '启用'} ${source.name}`}
+                onClick={() => toggle(source, !enabled)}
+              >
+                <i />
+              </button>
+              {source.kind !== 'builtin' ? (
+                <button
+                  className="chip chip--danger"
+                  aria-label={`删除 ${source.name}`}
+                  onClick={() => {
+                    /* Stored config and installed package live in different
+                       places; removing the wrong one leaves a ghost row. */
+                    if (source.kind === 'script') void removeScriptSource(source.id);
+                    else removeStoredSource(source.id);
+                    toast('已删除图源');
+                  }}
+                >
+                  <Icon name="trash" size={13} strokeWidth={2} />
+                </button>
+              ) : null}
             </div>
-            {enabled && !isCurrent ? (
-              <button
-                className="chip"
-                onClick={() => {
-                  setActiveSource(source.id);
-                  toast(`已切换到 ${source.name}`);
-                }}
-              >
-                切换
-              </button>
-            ) : null}
-            <button
-              className={`switch${enabled ? ' switch--on' : ''}`}
-              role="switch"
-              aria-checked={enabled}
-              aria-label={`${enabled ? '停用' : '启用'} ${source.name}`}
-              onClick={() => toggle(source, !enabled)}
-            >
-              <i />
-            </button>
-            {source.kind !== 'builtin' ? (
-              <button
-                className="chip chip--danger"
-                aria-label={`删除 ${source.name}`}
-                onClick={() => {
-                  /* Stored config and installed package live in different
-                     places; removing the wrong one leaves a ghost row. */
-                  if (source.kind === 'script') void removeScriptSource(source.id);
-                  else removeStoredSource(source.id);
-                  toast('已删除图源');
-                }}
-              >
-                <Icon name="trash" size={13} strokeWidth={2} />
-              </button>
-            ) : null}
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
     </div>
   );
 }

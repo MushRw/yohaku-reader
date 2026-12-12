@@ -287,6 +287,24 @@ export function ActionSheet({
 /* Lazy image                                                          */
 /* ------------------------------------------------------------------ */
 
+/**
+ * First meaningful character of a title, for the no-cover placeholder.
+ *
+ * The site has stopped sending `image` in its list payloads, so a great many
+ * cards have no cover at all. A flat grey rectangle tells the reader nothing
+ * and looks like a failed request; a letter at least says which book this is.
+ * Titles here often open with a scanlation-group tag in brackets or with
+ * punctuation, neither of which says anything about the work.
+ */
+function coverInitial(text: string | undefined): string {
+  if (!text) return '';
+  const stripped = text
+    .replace(/^[\s[(【（「『《][^)\]】）」』》]{0,40}[)\]】）」』》]/, '')
+    .replace(/^[\s\p{P}\p{S}]+/u, '')
+    .trim();
+  return [...stripped][0] ?? '';
+}
+
 export function LazyImage({
   src,
   sources,
@@ -341,7 +359,14 @@ export function LazyImage({
     }
   }, [onReady, first, index, state]);
 
-  if (list.length === 0) return <div className={`${className} img-fallback`} aria-hidden="true" />;
+  if (list.length === 0) {
+    const initial = coverInitial(alt);
+    return (
+      <div className={`${className} img-fallback`} aria-hidden="true">
+        {initial ? <span className="img-fallback__initial">{initial}</span> : null}
+      </div>
+    );
+  }
 
   if (state === 'error') {
     return (
