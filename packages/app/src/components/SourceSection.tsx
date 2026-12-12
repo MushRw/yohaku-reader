@@ -29,7 +29,7 @@ import {
   setSourceEnabled,
   useSourcesVersion,
 } from '../lib/active';
-import { Icon } from './ui';
+import { Icon, ConfirmDialog } from './ui';
 import { navigate } from '../lib/router';
 
 const KIND_LABEL: Record<string, string> = {
@@ -42,6 +42,11 @@ export function SourceSection() {
   const { toast } = useApp();
   const version = useSourcesVersion();
   const [adding, setAdding] = useState(false);
+  /* Deleting a source is not undoable and its records stop resolving, so it
+     asks first. The bin sits next to the switch — a mis-tap there used to
+     delete a source outright, which is how a source the user meant to switch
+     off simply vanished. */
+  const [removing, setRemoving] = useState<Source | null>(null);
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [user, setUser] = useState('');
@@ -197,13 +202,7 @@ export function SourceSection() {
                 <button
                   className="chip chip--danger"
                   aria-label={`删除 ${source.name}`}
-                  onClick={() => {
-                    /* Stored config and installed package live in different
-                       places; removing the wrong one leaves a ghost row. */
-                    if (source.kind === 'script') void removeScriptSource(source.id);
-                    else removeStoredSource(source.id);
-                    toast('已删除图源');
-                  }}
+                  onClick={() => setRemoving(source)}
                 >
                   <Icon name="trash" size={13} strokeWidth={2} />
                 </button>
@@ -212,6 +211,28 @@ export function SourceSection() {
           );
         })}
       </div>
+
+      {removing ? (
+        <ConfirmDialog
+          title={`删除 ${removing.name}？`}
+          detail={
+            removing.kind === 'script'
+              ? '图源和它保存的登录状态一起删除。指向它的阅读记录、追更和下载会留在原处，但再也找不到这本书——重新导入同一个图源可以救回来。'
+              : '书库地址和账号一起删除。指向它的阅读记录、追更和下载会留在原处，但再也找不到这本书。'
+          }
+          confirmLabel="删除"
+          danger
+          onCancel={() => setRemoving(null)}
+          onConfirm={() => {
+            /* Stored config and installed package live in different places;
+               removing the wrong one leaves a ghost row. */
+            if (removing.kind === 'script') void removeScriptSource(removing.id);
+            else removeStoredSource(removing.id);
+            setRemoving(null);
+            toast('已删除图源');
+          }}
+        />
+      ) : null}
     </div>
   );
 }

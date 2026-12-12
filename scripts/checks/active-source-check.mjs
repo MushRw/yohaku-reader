@@ -277,6 +277,77 @@ const refused = await ev(`document.body.textContent.includes('至少保留一个
 check('拒绝停用最后一个可用源', refused, `disabled=${await ev(`localStorage.getItem('yohaku.disabledSources') ?? ''`)}`);
 await shot('04-source-rows');
 
+/* --- 删源要问，删空之后设置还能进 -------------------------------- */
+
+/* Two enabled sources again: "停用最后一个" is refused on purpose (just
+   verified above), so the only way to reach "nothing available" is to switch
+   one off while another is on, then delete the other. That is the sequence
+   that used to lock the app. */
+const setSwitch = (name, on) => ev(`
+  (() => {
+    const row = [...document.querySelectorAll('.row')].find((r) => r.textContent.includes(${JSON.stringify(name)}));
+    if (!row) return 'no-row';
+    const sw = row.querySelector('[role=switch]');
+    if (!sw) return 'no-switch';
+    const state = sw.getAttribute('aria-checked') === 'true';
+    if (state !== ${on}) sw.click();
+    return 'ok';
+  })()
+`);
+await setSwitch('测试书库', true);
+await sleep(300);
+await setSwitch('本地漫画', false);
+await sleep(300);
+check('两源时允许停用其一', (await ev(`localStorage.getItem('yohaku.disabledSources') ?? ''`)).includes('local'),
+  `disabled=${await ev(`localStorage.getItem('yohaku.disabledSources') ?? ''`)}`);
+
+/* The bin sits next to the switch; tapping it by accident used to delete the
+   source outright. It asks now, and cancelling has to leave the row alone. */
+const askDelete = () => ev(`
+  (() => {
+    const row = [...document.querySelectorAll('.row')].find((r) => r.textContent.includes('测试书库'));
+    if (!row) return 'no-row';
+    const bin = row.querySelector('.chip--danger');
+    if (!bin) return 'no-bin';
+    bin.click();
+    return 'ok';
+  })()
+`);
+check('删除按钮在行里', (await askDelete()) === 'ok');
+const askedFirst = await until(`!!document.querySelector('.confirm')`, 5000);
+check('删除先弹确认', askedFirst);
+await ev(`[...document.querySelectorAll('.confirm__actions .btn')].find((b) => b.textContent.includes('取消')).click()`);
+await sleep(300);
+check('取消后图源还在', await ev(`document.body.textContent.includes('测试书库')`),
+  `confirm=${await ev(`!!document.querySelector('.confirm')`)}`);
+
+await askDelete();
+await until(`!!document.querySelector('.confirm')`, 5000);
+await ev(`[...document.querySelectorAll('.confirm__actions .btn')].find((b) => b.textContent.includes('删除')).click()`);
+await until(`!document.body.textContent.includes('测试书库')`, 8000);
+check('确认后图源被删除', !(await ev(`document.body.textContent.includes('测试书库')`)));
+
+/* Nothing enabled at all. Home has to explain that, and the notice's one
+   button has to actually arrive somewhere — every route, including
+   `#/settings`, used to draw the same notice, so the door opened onto itself. */
+await ev(`location.hash = '#/'`);
+await until(`document.body.textContent.includes('还没有可用的图源')`, 10000);
+const homeText = await ev(`document.body.textContent.replace(/\\s+/g, ' ').slice(0, 160)`);
+check('没有可用源时首页给出说明', homeText.includes('还没有可用的图源'), `body=${homeText}`);
+await shot('05-no-source');
+await ev(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes('打开设置'))?.click()`);
+const reachedSettings = await until(
+  `document.body.textContent.includes('图源') && document.body.textContent.includes('本地漫画')`,
+  8000,
+);
+check('说明页的「打开设置」真的进得去', reachedSettings,
+  `body=${(await ev(`document.body.textContent`)).slice(0, 40)}`);
+await shot('05-no-source');
+
+await setSwitch('本地漫画', true);
+await sleep(400);
+check('重新启用后回到可用', (await navLabels()).includes('首页'), `tabs=${await navLabels()}`);
+
 check('全程无 console 错误', logs.length === 0, logs.length ? logs[0].slice(0, 160) : '');
 
 const bad = results.filter((r) => !r[1]);

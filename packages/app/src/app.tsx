@@ -210,7 +210,11 @@ function AppView() {
             {/* No fallback: the chunk is a local read, and painting a spinner
                 over it would replace a skeleton the page already draws. */}
             <Suspense fallback={null}>
-              {active.id === NO_SOURCE_ID ? <NoSourcePage /> : renderPage(route)}
+              {active.id === NO_SOURCE_ID && !ROUTES_WITHOUT_ACTIVE_SOURCE.has(route.name) ? (
+                <NoSourcePage />
+              ) : (
+                renderPage(route)
+              )}
             </Suspense>
           </ErrorBoundary>
         </div>
@@ -285,6 +289,25 @@ function NoSourcePage() {
     </>
   );
 }
+
+/**
+ * Routes that do not need a source to be active.
+ *
+ * With nothing enabled every other route is replaced by the notice above, and
+ * that notice's only button goes to settings — so settings had better paint,
+ * or the app is a locked room whose door opens onto itself. Which is exactly
+ * what happened: switch the last source off, and every path, including
+ * `#/settings`, drew "还没有可用的图源".
+ *
+ * `source` and `sourceSettings` belong here too: their id comes from the URL,
+ * not from what happens to be active, and a source the user switched off is
+ * still registered — reading its settings is how it gets switched back on.
+ */
+const ROUTES_WITHOUT_ACTIVE_SOURCE = new Set<Route['name']>([
+  'settings',
+  'source',
+  'sourceSettings',
+]);
 
 function renderPage(route: Route) {
   switch (route.name) {

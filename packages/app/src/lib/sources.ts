@@ -117,6 +117,20 @@ export function bootSources(): void {
   for (const config of readStoredSources()) instantiate(config);
 }
 
+/**
+ * Tell the shell that the set of sources changed.
+ *
+ * The registry is read through `activeSource()` on every render, so adding or
+ * removing a source has to be announced — the shell re-derives the active one
+ * from the registry, and it may just have stopped existing. Deleting an OPDS
+ * library used to be silent: the row vanished, storage was correct, and every
+ * screen kept rendering a source object nothing could fetch from.
+ */
+function announce(): void {
+  window.dispatchEvent(new Event('yohaku:sources'));
+  window.dispatchEvent(new Event('yohaku:active'));
+}
+
 export function addOpdsSource(input: {
   name: string;
   url: string;
@@ -138,12 +152,14 @@ export function addOpdsSource(input: {
   };
   writeStoredSources([...list, config]);
   instantiate(config);
+  announce();
   return config;
 }
 
 export function removeStoredSource(id: string): void {
   writeStoredSources(readStoredSources().filter((row) => row.id !== id));
   unregisterSource(id);
+  announce();
 }
 
 bootSources();
@@ -186,7 +202,7 @@ export async function bootScriptSources(): Promise<void> {
 export async function installScriptSource(file: File): Promise<StoredPackage> {
   const row = await installFile(file);
   registerScript(row);
-  window.dispatchEvent(new Event('yohaku:sources'));
+  announce();
   return row;
 }
 
@@ -197,6 +213,5 @@ export async function removeScriptSource(id: string): Promise<void> {
     (existing as ScriptSource).dispose();
     unregisterSource(id);
   }
-  window.dispatchEvent(new Event('yohaku:sources'));
-  window.dispatchEvent(new Event('yohaku:active'));
+  announce();
 }
