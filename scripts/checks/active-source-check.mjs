@@ -2,9 +2,9 @@
  * 当前图源切换与能力降级的端到端验证。
  *
  * 起一个最小 OPDS 服务（一个 entry + 一个两页 CBZ），然后在 App 里验证：
- *   1. 添加 OPDS 后自动切换为当前源，底部导航丢掉 发现 / 搜索
- *   2. 首页用该源的最新列表（能出卡片），而不是站点的推荐位
- *   3. 点「切换」回到内置源，导航恢复 5 个 tab
+ *   1. 添加 OPDS 后自动切换为当前源，底部导航按该源的能力重排
+ *   2. 首页用该源的最新列表（能出卡片），而不是别的源的推荐位
+ *   3. 点「切换」回到本地源，导航恢复 4 个 tab
  *   4. 停用一个源：行变灰；试图停用最后一个时被拒绝
  *   5. 全程 0 console 错误
  *
@@ -199,7 +199,7 @@ const check = (label, ok, extra = '') => {
   console.log(`${ok ? '✓' : '✗'} ${label}${extra ? `  ${extra}` : ''}`);
 };
 
-check('启动默认是内置源', (await navLabels()) === '首页,发现,搜索,书架,设置', `tabs=${await navLabels()}`);
+check('启动默认是本地源', (await navLabels()) === '首页,搜索,书架,设置', `tabs=${await navLabels()}`);
 
 /* --- 添加 OPDS，应自动切换 --------------------------------------- */
 await ev(`location.hash = '#/settings'`);
@@ -237,13 +237,13 @@ const feedTabs = await ev(`document.querySelector('.segmented')?.textContent ?? 
 check('推荐 tab 已隐藏（该源没有策展）', !feedTabs.includes('推荐'), `seg=${feedTabs}`);
 await shot('02-home-opds');
 
-/* --- 切回内置源 -------------------------------------------------- */
+/* --- 切回本地源 -------------------------------------------------- */
 await ev(`location.hash = '#/settings'`);
 await until(`document.body.textContent.includes('测试书库')`, 8000);
-const clickSwitch = await rowClick('内置站点', '切换');
-const backTabs = await until(`[...document.querySelectorAll('.nav__label')].length === 5`, 8000);
-check('点「切换」回到内置源', clickSwitch === 'ok' && backTabs, `click=${clickSwitch} tabs=${await navLabels()}`);
-await shot('03-back-to-jm');
+const clickSwitch = await rowClick('本地漫画', '切换');
+const backTabs = await until(`[...document.querySelectorAll('.nav__label')].length === 4`, 8000);
+check('点「切换」回到本地源', clickSwitch === 'ok' && backTabs, `click=${clickSwitch} tabs=${await navLabels()}`);
+await shot('03-back-to-local');
 
 /* --- 停用：行变灰；最后一个不许停用 ------------------------------ */
 await ev(`location.hash = '#/settings'`);
@@ -265,10 +265,10 @@ check('停用后行变灰并标注', dimmed);
 check('停用集已写入', (await ev(`localStorage.getItem('yohaku.disabledSources') ?? ''`)).includes('opds_'),
   `disabled=${await ev(`localStorage.getItem('yohaku.disabledSources') ?? ''`)}`);
 
-/* 现在只剩 jm 可用，再停用它应当被拒绝 */
+/* 现在只剩下本地源可用，再停用它应当被拒绝 */
 await ev(`
   (() => {
-    const row = [...document.querySelectorAll('.row')].find((r) => r.textContent.includes('内置站点'));
+    const row = [...document.querySelectorAll('.row')].find((r) => r.textContent.includes('本地漫画'));
     row.querySelector('[role=switch]').click();
   })()
 `);

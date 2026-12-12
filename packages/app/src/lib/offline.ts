@@ -18,7 +18,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReadPayload } from '@yohaku/site';
 import { getSource, type Source } from '@yohaku/source';
-import { api } from './store';
 import { activeSource } from './active';
 import { getPrefs } from './prefs';
 
@@ -613,26 +612,19 @@ async function fetchBytes(url: string): Promise<Blob | null> {
   return blob.size >= MIN_IMAGE_BYTES ? blob : null;
 }
 
-/** Download one page, walking the mirror list until one answers.
+/**
+ * Download one page.
  *
- * `slot` is the page index. Without it every worker starts on the same lead
- * mirror, which both caps the download at one host's connection pool and makes
- * the first attempt fail for every page whenever that mirror is the bad one.
+ * The page address is already absolute: it is exactly what the source handed
+ * back from `pages()`, which is where mirror rotation lives now. A `blob:`/`data:`
+ * address is a page the source produced itself and needs no network at all.
  */
-async function fetchPage(path: string, slot?: number): Promise<Blob | null> {
-  const sources = /^(blob:|data:|https?:)/i.test(path) ? [path] : api.imageSources(path, slot);
-  for (const url of sources) {
-    try {
-      const blob = await fetchBytes(url);
-      if (blob) {
-        api.noteImageHost(url);
-        return blob;
-      }
-    } catch {
-      /* try the next mirror */
-    }
+async function fetchPage(path: string): Promise<Blob | null> {
+  try {
+    return await fetchBytes(path);
+  } catch {
+    return null;
   }
-  return null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1366,12 +1358,10 @@ async function downloadPages(task: InternalTask): Promise<void> {
 
   /* Fetch one page and put it on disk. Returns whether the page landed; the
      caller decides whether that counts as a failure worth retrying. */
-  const fetchInto = async (index: number, slot: number): Promise<boolean> => {
+  const fetchInto = async (index: number): Promise<boolean> => {
     let blob: Blob | null = null;
     try {
-      /* The page index doubles as the mirror slot, so the workers spread over
-         the mirrors instead of all queueing on one host. */
-      blob = await fetchPage(pages[index].image, slot);
+      blob = await fetchPage(pages[index].image);
     } catch {
       blob = null;
     }
@@ -1420,7 +1410,7 @@ async function downloadPages(task: InternalTask): Promise<void> {
       cursor += 1;
       if (index >= endPage) return;
       if (have.indexes.has(index)) continue;
-      if (!(await fetchInto(index, index))) failedIndexes.add(index);
+      if (!(await fetchInto(index))) failedIndexes.add(index);
     }
   };
 
@@ -1501,7 +1491,7 @@ async function downloadPages(task: InternalTask): Promise<void> {
       if (task.cancelled || tasks.get(task.key) !== task) break;
       if (Date.now() > until) break;
       /* One slot over: the lead mirror for this index is the one that failed. */
-      if (await fetchInto(index, index + 1)) failedIndexes.delete(index);
+      if (await fetchInto(index)) failedIndexes.delete(index);
     }
   }
 

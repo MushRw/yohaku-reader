@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CLIENT_VERSION } from '@yohaku/site';
-import { api, useApp } from '../lib/store';
+import { useApp } from '../lib/store';
 import { readAppVersion, readStorageEstimate } from '../lib/appVersion';
 import { ConfirmDialog, Icon, Stepper } from '../components/ui';
 import { SourceSection } from '../components/SourceSection';
@@ -14,7 +13,6 @@ import {
   setPref,
   usePrefs,
 } from '../lib/prefs';
-import { displayName, goToLogin, signOut, useAccount } from '../lib/account';
 import { navigate } from '../lib/router';
 import {
   applyCacheLimit,
@@ -25,29 +23,9 @@ import {
   subscribeChapters,
 } from '../lib/offline';
 
-function latencyClass(ms: number | null | undefined): string {
-  if (ms === null || ms === undefined) return 'dot dot--bad';
-  if (ms < 600) return 'dot dot--ok';
-  if (ms < 1200) return 'dot dot--mid';
-  return 'dot dot--bad';
-}
-
-/** Same thresholds as the dot, used for the numeric pill. */
-function latencyTone(ms: number | null | undefined): 'ok' | 'mid' | 'bad' {
-  if (ms === null || ms === undefined) return 'bad';
-  if (ms < 600) return 'ok';
-  if (ms < 1200) return 'mid';
-  return 'bad';
-}
-
 export function SettingsPage() {
   const { theme, toggleTheme, toast } = useApp();
   const prefs = usePrefs();
-  const user = useAccount();
-  const [latency, setLatency] = useState<Record<string, number | null>>({});
-  const [probing, setProbing] = useState(false);
-  const [loggingOut, setLoggingOut] = useState(false);
-  const [currentUrl, setCurrentUrl] = useState(api.client.currentApiUrl ?? '');
   const [offline, setOffline] = useState<{
     chapters: number;
     bytes: number;
@@ -80,50 +58,6 @@ export function SettingsPage() {
     return subscribeChapters(load);
   }, []);
 
-  const [lines, setLines] = useState(() => api.client.lines.snapshot());
-
-  const probe = async (targets: typeof lines) => {
-    if (targets.length === 0) return;
-    setProbing(true);
-    const results = await Promise.all(
-      targets.map(async (line) => [line.host, await api.client.probeHost(line.host)] as const),
-    );
-    setLatency(Object.fromEntries(results));
-    setProbing(false);
-  };
-
-  /* Opening settings before the first bootstrap has landed used to leave a
-     permanent "尚未获取线路": the list was read once while rendering and never
-     re-read, so the page kept claiming there were no lines while the rest of the
-     app was happily fetching. Ask for them here, then measure. */
-  const loadLines = async () => {
-    setProbing(true);
-    try {
-      await api.client.bootstrap(true);
-      const next = api.client.lines.snapshot();
-      setLines(next);
-      setCurrentUrl(api.client.currentApiUrl ?? '');
-      await probe(next);
-    } catch {
-      /* stay on the empty state; the retry button is right there */
-    } finally {
-      setProbing(false);
-    }
-  };
-
-  // Measure once on entry so the list is informative without a tap.
-  useEffect(() => {
-    if (lines.length > 0) void probe(lines);
-    else void loadLines();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const switchLine = (host: string) => {
-    api.client.useLine(host);
-    setCurrentUrl(api.client.currentApiUrl ?? '');
-    toast(`已切换到 ${lines.find((l) => l.host === host)?.label ?? host}`);
-  };
-
   return (
     <>
       <div className="topbar">
@@ -133,134 +67,8 @@ export function SettingsPage() {
         </button>
       </div>
 
-      <div className="section">
-        <div className="section__head">
-          <div className="section__title">账号</div>
-        </div>
-        <div className="rows">
-          {user ? (
-            <>
-              <div className="row row--static">
-                <span className="accountbar__avatar accountbar__avatar--on">
-                  {displayName(user).slice(0, 1).toUpperCase()}
-                </span>
-                <span className="row__label">
-                  {displayName(user)}
-                  <div className="row__sub">{user.uid ? `UID ${user.uid}` : '已登录'}</div>
-                </span>
-              </div>
-              <button className="row" onClick={goToLogin}>
-                <Icon name="refresh" size={19} />
-                <span className="row__label">
-                  切换账号
-                  <div className="row__sub">用另一个账号登录，当前账号不会被登出服务器</div>
-                </span>
-                <Icon name="right" size={16} strokeWidth={2.2} />
-              </button>
-              <button
-                className="row"
-                disabled={loggingOut}
-                onClick={async () => {
-                  setLoggingOut(true);
-                  await signOut();
-                  setLoggingOut(false);
-                  toast('已退出登录');
-                }}
-              >
-                <Icon name="close" size={19} />
-                <span className="row__label">
-                  退出登录
-                  <div className="row__sub">收藏与账号信息会从本机移除</div>
-                </span>
-              </button>
-            </>
-          ) : (
-            <button className="row" onClick={goToLogin}>
-              <Icon name="heart" size={19} />
-              <span className="row__label">
-                登录账号
-                <div className="row__sub">登录后收藏、阅读记录可跨设备同步</div>
-              </span>
-              <Icon name="right" size={16} strokeWidth={2.2} />
-            </button>
-          )}
-        </div>
-      </div>
-
       <SourceSection />
 
-      <div className="section">
-        <div className="section__head">
-          <div className="section__title">网络线路</div>
-          <button
-            className="section__more"
-            onClick={() => (lines.length > 0 ? void probe(lines) : void loadLines())}
-            disabled={probing}
-          >
-            {probing ? '测速中…' : lines.length > 0 ? '重新测速' : '重新获取'}
-          </button>
-        </div>
-
-        <div className="rows">
-          {lines.length === 0 ? (
-            <div className="row row--static">
-              <span className="dot dot--bad" />
-              <span className="row__label muted">尚未获取线路</span>
-              <button className="row__action" onClick={loadLines} disabled={probing}>
-                {probing ? '获取中…' : '获取'}
-              </button>
-            </div>
-          ) : null}
-
-          {lines.map((line) => {
-            const active = currentUrl.includes(line.host);
-            const ms = latency[line.host];
-            return (
-              <button className="row" key={line.host} onClick={() => switchLine(line.host)}>
-                <span className={latencyClass(ms)} />
-                <span className="row__label">
-                  {line.label}
-                  <div className="row__sub">{line.host}</div>
-                </span>
-                <span className={`latency latency--${latencyTone(ms)}`}>
-                  {probing ? '…' : ms === null || ms === undefined ? '超时' : `${Math.round(ms)} ms`}
-                </span>
-                {/* Reserve the tick's column on every row so the latency pills
-                    share one right edge. */}
-                {active ? <Icon name="check" size={18} /> : <span className="row__slot" />}
-              </button>
-            );
-          })}
-        </div>
-        <div className="small muted px mt-2">
-          线路延迟越低越好。请求失败时会自动换线重试，无需手动干预。
-        </div>
-      </div>
-
-      <div className="section">
-        <div className="section__head">
-          <div className="section__title">搜索</div>
-        </div>
-        <div className="rows">
-          <button
-            className="row"
-            onClick={() => {
-              setPref('searchById', !prefs.searchById);
-              toast(prefs.searchById ? '已关闭编号直达' : '已开启编号直达');
-            }}
-            aria-pressed={prefs.searchById}
-          >
-            <Icon name="bolt" size={19} />
-            <span className="row__label">
-              编号直达
-              <div className="row__sub">输入数字或 #数字 时，把该编号的漫画单独置顶并加边框</div>
-            </span>
-            <span className={`switch${prefs.searchById ? ' switch--on' : ''}`} aria-hidden="true">
-              <i />
-            </span>
-          </button>
-        </div>
-      </div>
 
       <div className="section">
         <div className="section__head">
@@ -455,25 +263,11 @@ export function SettingsPage() {
               <div className="row__sub">仅删除本机的阅读进度与历史</div>
             </span>
           </button>
-          <button
-            className="row"
-            onClick={async () => {
-              await api.client.bootstrap(true);
-              setCurrentUrl(api.client.currentApiUrl ?? '');
-              toast('线路列表已刷新');
-            }}
-          >
-            <Icon name="refresh" size={19} />
-            <span className="row__label">
-              刷新线路
-              <div className="row__sub">重新从服务器获取可用线路</div>
-            </span>
-          </button>
         </div>
       </div>
 
       <div className="center small muted" style={{ padding: '16px 16px 24px' }}>
-        Yohaku{version ? ` ${version}` : ''} · 协议 {CLIENT_VERSION}
+        Yohaku{version ? ` ${version}` : ''}
       </div>
 
       {confirmClear ? (

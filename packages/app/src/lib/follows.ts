@@ -16,7 +16,6 @@
 import { chapterDelta, seriesSnapshot } from '@yohaku/site';
 import { getSource } from '@yohaku/source';
 import { useEffect, useState } from 'react';
-import { api } from './store';
 import { activeSource } from './active';
 import { DEFAULT_SOURCE, storageId } from './keys';
 
@@ -259,21 +258,6 @@ async function runSync(force: boolean): Promise<number> {
    */
   const due = force ? list : list.filter((entry) => now - (entry.checkedAt || 0) >= SYNC_EVERY);
   if (due.length === 0) return followCount();
-
-  /*
-   * The shelf calls this the moment it mounts, which can be half a second after
-   * a cold start — before `/setting` has answered. `/album` would then fail to
-   * bootstrap and the whole pass would be wasted, with the in-flight lock
-   * making the fourth-second attempt join the same doomed promise. Waiting for
-   * the client to be ready is one line and removes that race entirely.
-   */
-  try {
-    await api.client.ensureReady();
-  } catch {
-    /* Offline, or every line is dead: the album requests would fail the same
-       way. Leave `checkedAt` alone so the next visit tries again. */
-    return followCount();
-  }
 
   /* One dead line is enough: the rest would queue behind the same timeout and
      turn a two-second check into a minute of failing requests. */

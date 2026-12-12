@@ -20,7 +20,6 @@ export type Route =
   | { name: 'search'; q?: string }
   | { name: 'library'; tab?: LibraryTab }
   | { name: 'settings' }
-  | { name: 'login' }
   /** `src` names the source the id belongs to; absent means the default one. */
   | { name: 'detail'; id: string; src?: string }
   | { name: 'reader'; id: string; src?: string }
@@ -86,8 +85,6 @@ export function parseRoute(hash: string): Route {
     }
     case 'settings':
       return { name: 'settings' };
-    case 'login':
-      return { name: 'login' };
     case 'section':
       return rest[0]
         ? { name: 'section', id: decodeURIComponent(rest[0]), title: rest[1] ? decodeURIComponent(rest[1]) : undefined }

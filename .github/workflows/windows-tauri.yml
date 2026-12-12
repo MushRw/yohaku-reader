@@ -24,6 +24,9 @@ on:
       - 'packages/app/package.json'
       - 'scripts/**'
       - 'packages/site-api/**'
+      # The site source ships as a `.ysrc` asset next to the installer, so a
+      # change to the template has to re-run this workflow too.
+      - 'sources/site/**'
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/windows-tauri.yml'
@@ -73,6 +76,15 @@ jobs:
       - name: Assert bundle carries the real site profile
         run: node packages/site-api/scripts/check-bundle.mjs
 
+      # The site is a source file now, not part of the app: the installer cannot
+      # reach it, and the user imports the packed `.ysrc` once. Packing it here
+      # keeps that file in step with the template in `sources/site/` instead of
+      # being something someone made by hand and forgot to rebuild.
+      - name: Pack the site source
+        run: |
+          node --experimental-strip-types scripts/build-site-source.mjs
+          node scripts/pack-source.mjs sources/site yohaku-site.ysrc
+
       # All three shells read their version from `packages/app/package.json` via
       # scripts/sync-version.mjs. A stale copy here is how the desktop stayed at
       # 1.0.0 while Android shipped 2.6.1 — fail the build instead.
@@ -118,6 +130,7 @@ jobs:
           # overwrites the old copy instead of adding another one.
           Copy-Item "$target/bundle/nsis/*.exe" (Join-Path $out "Yohaku-windows-setup.exe")
           Copy-Item "$target/Yohaku.exe" (Join-Path $out "Yohaku.exe")
+          Copy-Item "yohaku-site.ysrc" (Join-Path $out "yohaku-site.ysrc")
           # Release assets sit outside the Actions storage allowance, unlike
           # artifacts, which shared a 500 MB pool with Packages.
           gh release view builds *> $null

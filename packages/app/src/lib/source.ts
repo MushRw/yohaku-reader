@@ -12,7 +12,6 @@
 import type { ComicSummary } from '@yohaku/site';
 import { getSource, type Source, type SourceCaps } from '@yohaku/source';
 import { useCallback, useEffect, useState } from 'react';
-import { api } from './store';
 import { activeSource } from './active';
 
 export function sourceFor(item?: unknown): Source {
@@ -51,6 +50,7 @@ const GONE_CAPS: SourceCaps = {
   random: false,
   promote: false,
   hotTags: false,
+  account: false,
 };
 
 /** Which stand-ins are stand-ins; the interface has no room for a flag. */
@@ -161,13 +161,12 @@ export function coverFor(item: ComicSummary, slot?: number): string[] {
 /**
  * Candidate URLs for one reader page.
  *
- * Only the site hands out host-relative paths that belong to its mirror
- * rotation. An OPDS page is already a `blob:` URL (unpacked from the archive),
- * and rewriting its host would produce an address on the wrong CDN — the page
- * then fails with no visible reason. Anything already absolute is returned
- * untouched.
+ * One entry: a source hands out the address it means, already absolute. The
+ * mirror rotation this used to do belonged to one site's CDN and moved into
+ * that site's script when it became a source — an OPDS page is a `blob:` URL,
+ * and rewriting its host produced an address on the wrong CDN that failed with
+ * no visible reason.
  */
-export function pageSources(path: string, slot?: number): string[] {
-  if (/^(blob:|data:|https?:)/i.test(path)) return [path];
-  return api.imageSources(path, slot);
+export function pageSources(path: string): string[] {
+  return path ? [path] : [];
 }

@@ -11,8 +11,8 @@
  * Stored, not deflated: a source is a few dozen KB of text, and a plain
  * archive is inspectable with `unzip -l` when something goes wrong.
  */
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 
 const dir = process.argv[2];
 if (!dir) {
@@ -46,6 +46,7 @@ if (!/^[a-z0-9_-]{1,32}$/.test(String(manifest.id ?? ''))) {
 const outPath = resolve(
   process.argv[3] ?? `${basename(root)}.ysrc`,
 );
+mkdirSync(dirname(outPath), { recursive: true });
 
 const files = [{ name: 'manifest.json', data: readFileSync(manifestPath) }];
 files.push({ name: 'main.js', data: readFileSync(codePath) });
@@ -55,15 +56,46 @@ for (const name of ['icon.png', 'icon.jpg', 'icon.webp', 'README.md']) {
   if (existsSync(full)) files.push({ name, data: readFileSync(full) });
 }
 
+/**
+ * CRC-32 of a buffer, as every zip field expects it.
+ *
+ * Written out rather than pulled from a dependency: the archive is deliberately
+ * uncompressed, so this is the only nontrivial byte-level work in the file.
+ * Leaving the field at zero produces an archive that our own reader opens and
+ * that every other tool (`unzip`, Explorer, Python's `zipfile`) rejects as
+ * corrupt — the worst kind of "works on my machine".
+ */
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let value = n;
+    for (let bit = 0; bit < 8; bit++) {
+      value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+    }
+    table[n] = value >>> 0;
+  }
+  return table;
+})();
+
+function crc32(data) {
+  let value = 0xffffffff;
+  for (let i = 0; i < data.length; i++) {
+    value = CRC_TABLE[(value ^ data[i]) & 0xff] ^ (value >>> 8);
+  }
+  return (value ^ 0xffffffff) >>> 0;
+}
+
 const locals = [];
 const centrals = [];
 let offset = 0;
 for (const file of files) {
   const name = Buffer.from(file.name, 'utf8');
   const data = file.data;
+  const crc = crc32(data);
   const local = Buffer.alloc(30);
   local.writeUInt32LE(0x04034b50, 0);
   local.writeUInt16LE(20, 4);
+  local.writeUInt32LE(crc, 14);
   local.writeUInt32LE(data.length, 18);
   local.writeUInt32LE(data.length, 22);
   local.writeUInt16LE(name.length, 26);
@@ -73,6 +105,7 @@ for (const file of files) {
   central.writeUInt32LE(0x02014b50, 0);
   central.writeUInt16LE(20, 4);
   central.writeUInt16LE(20, 6);
+  central.writeUInt32LE(crc, 16);
   central.writeUInt32LE(data.length, 20);
   central.writeUInt32LE(data.length, 24);
   central.writeUInt16LE(name.length, 28);

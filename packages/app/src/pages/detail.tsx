@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { SiteError, authorNames, seriesSnapshot, type ComicSummary } from '@yohaku/site';
+import { authorNames, seriesSnapshot, type ComicSummary } from '@yohaku/site';
 import type { SourcedChapter } from '@yohaku/source';
-import { api, useApp } from '../lib/store';
+import { useApp } from '../lib/store';
 import { coverFor, routeSource, SourceGoneError } from '../lib/source';
 import { goBack, navigate } from '../lib/router';
 import { useAsync } from '../lib/useAsync';
@@ -20,7 +20,7 @@ import {
   useOfflineStatuses,
   type DownloadTask,
 } from '../lib/offline';
-import { goToLogin, useAccount } from '../lib/account';
+import { goToLogin, hasAccount, useAccount } from '../lib/account';
 
 /** Chapters shown before the "expand all" control appears. */
 const CHAPTER_PREVIEW = 40;
@@ -164,9 +164,12 @@ export function DetailPage({ id, src }: { id: string; src?: string }) {
    * the stale cache whenever the user has opened that tab, so checking it costs
    * nothing.
    */
-  const cachedFavourites = readCache<{ items: ComicSummary[] }>(
-    `list:fav:${String(user?.uid ?? user?.username ?? 'me')}`,
-  )?.items;
+  /* Favourites belong to a source, so the shelf list this checks against is
+     the one that source keeps. */
+  const favSource = hasAccount(origin) ? origin : null;
+  const cachedFavourites = favSource
+    ? readCache<{ items: ComicSummary[] }>(`list:fav:${favSource.id}`)?.items
+    : undefined;
   const knownFavourite =
     typeof a.is_favorite === 'boolean'
       ? a.is_favorite
@@ -176,14 +179,15 @@ export function DetailPage({ id, src }: { id: string; src?: string }) {
   /* `/favorite` toggles: it decides add-vs-remove from the current state and
      answers with `type: 'add' | 'del'`, so the button never has to send one. */
   const toggleFavourite = async () => {
+    if (!favSource || !favSource.toggleFavorite) return;
     if (!user) {
-      goToLogin();
+      goToLogin(favSource);
       return;
     }
     if (favBusy) return;
     setFavBusy(true);
     try {
-      const result = await api.toggleFavorite(a.id);
+      const result = await favSource.toggleFavorite(a.id);
       /* `added` is null only when the server said nothing conclusive. Flipping
          blindly then is how a rejected request used to look like a success. */
       if (result.added === null) {
@@ -198,11 +202,11 @@ export function DetailPage({ id, src }: { id: string; src?: string }) {
       }
       /* Both the shelf list and this album's detail are cached; a toggle has to
          drop them or the shelf keeps showing a comic that was just removed. */
-      dropCache(`list:fav:${String(user.uid ?? user.username ?? 'me')}`);
+      dropCache(`list:fav:${favSource.id}`);
       dropCache(`album:${id}`);
     } catch (e) {
-      const expired = e instanceof SiteError && e.kind === 'unauthorized';
-      toast(expired ? '登录已过期，请重新登录' : '收藏失败，请稍后再试');
+      const message = e instanceof Error && e.message ? e.message : '';
+      toast(/unauthor|未授权|登录|401/i.test(message) ? '登录已过期，请重新登录' : '收藏失败，请稍后再试');
     } finally {
       setFavBusy(false);
     }
@@ -220,20 +224,26 @@ export function DetailPage({ id, src }: { id: string; src?: string }) {
           <Icon name="back" size={22} />
         </button>
         <div className={`topbar__title${showBarTitle ? '' : ' topbar__title--ghost'}`}>{a.name}</div>
-        <button
-          className="iconbtn"
-          onClick={toggleFavourite}
-          aria-label={favourite ? '取消收藏' : '收藏'}
-          aria-pressed={favourite}
-          disabled={favBusy}
-        >
-          <span
-            key={favPulse}
-            className={`iconbtn__glyph${favPulse ? ' iconbtn__glyph--pop' : ''}`}
+        {favSource ? (
+          <button
+            className="iconbtn"
+            onClick={toggleFavourite}
+            aria-label={favourite ? '取消收藏' : '收藏'}
+            aria-pressed={favourite}
+            disabled={favBusy}
           >
-            <Icon name="heart" size={20} />
-          </span>
-        </button>
+            <span
+              key={favPulse}
+              className={`iconbtn__glyph${favPulse ? ' iconbtn__glyph--pop' : ''}`}
+            >
+              <Icon name="heart" size={20} />
+            </span>
+          </button>
+        ) : (
+          /* A source without accounts has nowhere to keep a favourite. The
+             space is kept so the title still ends where it used to. */
+          <span className="iconbtn iconbtn--ghost" aria-hidden="true" />
+        )}
       </div>
 
       {/* Two columns from 900 px up: a 320 px identity card next to a reading

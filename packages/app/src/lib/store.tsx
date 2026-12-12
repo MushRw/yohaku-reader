@@ -1,5 +1,9 @@
 /**
- * App-wide singletons: the API client, the theme and a tiny toast queue.
+ * App-wide singletons: the theme and a tiny toast queue.
+ *
+ * There is no API client here any more: the app talks to a source, and which
+ * source that is belongs to `active.ts`. A screen that needs data asks the
+ * registry, not a module that was captured at boot.
  */
 
 /* Side effect only: registers the built-in source and the ones the user added,
@@ -16,16 +20,6 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { api } from './api';
-
-/**
- * Re-exported so the screens that still say `import { api } from '../lib/store'`
- * keep working. The split into `api.ts` was about boot order — `sources.ts`
- * has to construct the built-in source before any screen reads the registry,
- * and it cannot import a module that imports it — not about making thirty call
- * sites spell the path differently.
- */
-export { api, siteSource } from './api';
 
 const THEME_KEY = 'yohaku.theme';
 export type ThemeMode = 'dark' | 'light';
@@ -68,47 +62,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * returns, the next successful request clears it.
    */
   useEffect(() => {
-    let probe: number | undefined;
+    /* Two signals, and both have to exist: the interface going away, and a
+       request that actually failed. The first one recovers on its own when the
+       OS rejoins a network; the second clears on the next request a source
+       makes successfully, which is what keeps a captive portal from looking
+       like a working connection. There is nothing to poll any more — a source
+       is the only thing that knows what an endpoint would be. */
+    const offline = () => setOnline(false);
+    const online = () => setOnline(true);
 
-    const markOffline = () => {
-      setOnline(false);
-      /* Keep checking: without this the banner would stay up forever after
-         the network came back, since the link state never changed. */
-      window.clearInterval(probe);
-      probe = window.setInterval(() => {
-        void api
-          .healthcheck()
-          .then(() => {
-            setOnline(true);
-            window.clearInterval(probe);
-            probe = undefined;
-          })
-          .catch(() => {
-            /* still down; try again later */
-          });
-      }, 8_000);
-    };
-
-    const markOnline = () => {
-      setOnline(true);
-      window.clearInterval(probe);
-      probe = undefined;
-    };
-
-    const offline = () => markOffline();
-    const down = () => markOffline();
-    const ok = () => markOnline();
     window.addEventListener('yohaku:offline', offline);
-    window.addEventListener('yohaku:online', ok);
-    window.addEventListener('offline', down);
-    window.addEventListener('online', markOnline);
+    window.addEventListener('yohaku:online', online);
+    window.addEventListener('offline', offline);
+    window.addEventListener('online', online);
 
     return () => {
       window.removeEventListener('yohaku:offline', offline);
-      window.removeEventListener('yohaku:online', ok);
-      window.removeEventListener('offline', down);
-      window.removeEventListener('online', markOnline);
-      window.clearInterval(probe);
+      window.removeEventListener('yohaku:online', online);
+      window.removeEventListener('offline', offline);
+      window.removeEventListener('online', online);
     };
   }, []);
 

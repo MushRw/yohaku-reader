@@ -1,0 +1,506 @@
+/**
+ * 站点源（.ysrc）—— 把上游 API 包成图源。
+ *
+ * 这份文件**不随安装包分发**：应用本身已经不知道这个站点的存在，只有在这里
+ * 导入它之后才会出现。它带着请求签名盐和响应解密盐，所以只在本机使用，
+ * 不要传到公开仓库或任何可分享的位置。
+ *
+ * 协议要点（与官方 2.1.12 客户端一致）：
+ *   1. 先拉一份加密的线路表，AES 解密后得到 API 主机与图片主机；
+ *   2. 每个请求带两个头：`Tokenparam: <秒级时间戳>,<版本>` 与
+ *      `Token: md5(时间戳 + TOKEN_SALT)`；
+ *   3. 响应是 `{ code, data }`，`data` 是 base64 AES-ECB 密文，密钥为
+ *      `md5(时间戳 + salt)`，多个 salt 依次尝试。
+ *
+ * 账号沿用同一套签名：登录拿到的 `jwttoken` / `s` 存在 `yohaku.store` 里
+ * （这个源自己的盒子，应用读不到），之后的请求带 `Authorization` 与 `AVS`。
+ * 收藏列表和收藏开关都是登录态的接口。
+ *
+ * 沙箱里没有 fetch / DOM / localStorage，只有下面这些 `yohaku.*`：
+ *   http(url, { method, headers, body, form, binary }) -> { status, headers, body }
+ *   store.get(key) / store.set(key, value) / store.delete(key)
+ *   crypto.md5(s) / crypto.aesEcbDecrypt(base64, key)
+ *   now() / sleep(ms) / log(...)
+ */
+
+const TOKEN_SALT = __TOKEN_SALT__;
+const CONTENT_SALTS = __CONTENT_SALTS__;
+const BOOTSTRAP_SALT = __BOOTSTRAP_SALT__;
+const BOOTSTRAP_URLS = [
+  'https://example.com/',
+  'https://bucket-b.example.invalid/newsvr-2025.txt',
+];
+/** 线路表拉不到时用它兜底：这几个域名长期存在。 */
+const FALLBACK_LINES = ['www.example.invalid', 'www.example.invalid', 'www.example.invalid'];
+/** 图片镜像：同一棵树，多个域名。一个连接被限速时，多开几条才有带宽。 */
+const FALLBACK_IMAGES = [
+  'https://cdn-msp.example.invalid',
+  'https://cdn-msp2.example.invalid',
+  'https://cdn-msp3.example.invalid',
+  'https://cdn-msp3.example.invalid',
+  'https://cdn-msp2.example.invalid',
+];
+const CLIENT_VERSION = '2.1.12';
+const LANG = 'TW';
+
+const state = { lines: null, index: 0, imageHost: '', ready: null };
+
+/** 会话存在自己的盒子里：键名带前缀，免得和以后别的设置撞上。 */
+const KEEP = {
+  jwt: 'session.jwt',
+  avs: 'session.avs',
+  name: 'session.name',
+  detail: 'session.detail',
+};
+
+function readSession() {
+  const jwt = yohaku.store.get(KEEP.jwt) || '';
+  if (!jwt) return null;
+  return {
+    jwt: jwt,
+    avs: yohaku.store.get(KEEP.avs) || '',
+    name: yohaku.store.get(KEEP.name) || '',
+    detail: yohaku.store.get(KEEP.detail) || '',
+  };
+}
+
+function writeSession(session) {
+  yohaku.store.set(KEEP.jwt, session.jwt);
+  yohaku.store.set(KEEP.avs, session.avs || '');
+  yohaku.store.set(KEEP.name, session.name || '');
+  yohaku.store.set(KEEP.detail, session.detail || '');
+}
+
+function clearSession() {
+  yohaku.store.delete(KEEP.jwt);
+  yohaku.store.delete(KEEP.avs);
+  yohaku.store.delete(KEEP.name);
+  yohaku.store.delete(KEEP.detail);
+}
+
+function absolute(host) {
+  const trimmed = String(host).trim().replace(/\/+$/, '');
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : 'https://' + trimmed;
+}
+
+/** 线路表：一次成功就一直用，失败才换下一条 bootstrap 地址。 */
+async function loadLines() {
+  if (state.lines) return state.lines;
+  if (state.ready) return state.ready;
+
+  state.ready = (async function () {
+    let lastError = null;
+    for (let i = 0; i < BOOTSTRAP_URLS.length; i++) {
+      try {
+        const res = await yohaku.http(BOOTSTRAP_URLS[i], { headers: { accept: '*/*' } });
+        if (res.status !== 200) throw new Error('bootstrap HTTP ' + res.status);
+        const text = String(res.body).trim();
+        const json = yohaku.crypto.aesEcbDecrypt(text, yohaku.crypto.md5(BOOTSTRAP_SALT));
+        const doc = JSON.parse(json);
+
+        const lines = [];
+        if (Array.isArray(doc.jm3_Server)) {
+          for (let n = 0; n < doc.jm3_Server.length; n++) {
+            const pair = doc.jm3_Server[n];
+            if (pair && pair[0]) lines.push(absolute(pair[0]));
+          }
+        }
+        if (lines.length === 0 && Array.isArray(doc.Server)) {
+          for (let n = 0; n < doc.Server.length; n++) lines.push(absolute(doc.Server[n]));
+        }
+        if (lines.length === 0) throw new Error('线路表为空');
+
+        state.lines = lines;
+        if (doc.img_host) state.imageHost = absolute(doc.img_host);
+        yohaku.log('线路 ' + lines.length + ' 条，图片主机 ' + (state.imageHost || '未知'));
+        return lines;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    yohaku.log('线路表拉取失败，用兜底域名: ' + (lastError && lastError.message));
+    state.lines = FALLBACK_LINES.map(absolute);
+    return state.lines;
+  })();
+
+  state.ready = state.ready.catch(function (error) {
+    state.ready = null;
+    throw error;
+  });
+  return state.ready;
+}
+
+function text(value) {
+  return value === undefined || value === null ? '' : String(value);
+}
+
+function buildUrl(host, path, params) {
+  const merged = {};
+  if (params) for (const key in params) merged[key] = params[key];
+  if (!('lang' in merged)) merged.lang = LANG;
+  const parts = [];
+  for (const key in merged) {
+    const value = merged[key];
+    if (value === undefined || value === null || value === '') continue;
+    parts.push(encodeURIComponent(key) + '=' + encodeURIComponent(text(value)));
+  }
+  return host + '/' + path + (parts.length ? '?' + parts.join('&') : '');
+}
+
+/** 逐个 salt 试解，任何一个解得开就用。 */
+function decodePayload(data, time) {
+  if (data === null || data === undefined) return null;
+  if (typeof data !== 'string') return data;
+  for (let i = 0; i < CONTENT_SALTS.length; i++) {
+    try {
+      const key = yohaku.crypto.md5(String(time) + CONTENT_SALTS[i]);
+      return JSON.parse(yohaku.crypto.aesEcbDecrypt(data, key));
+    } catch (error) {
+      /* 下一个 salt */
+    }
+  }
+  throw new Error('响应解密失败');
+}
+
+/**
+ * 一次请求：线路轮换 + 签名 + 可选的登录态。
+ *
+ * 线路会时不时拒绝连接或返回 5xx，换一条再试通常就好；全部失败才报错。
+ * 只有一条线路时不做重试，免得把一次 4 秒超时变成四次。
+ *
+ * `options.anonymous` 是给登录用的：带着旧会话去登录，服务器会直接告诉你
+ * 「你已经是这个人了」，换账号就永远换不掉。
+ */
+async function request(path, options) {
+  const opts = options || {};
+  const method = opts.method || 'GET';
+  const session = opts.anonymous ? null : readSession();
+
+  const lines = await loadLines();
+  let lastError = null;
+  const attempts = lines.length > 1 ? Math.min(lines.length, 3) : 1;
+
+  for (let step = 0; step < attempts; step++) {
+    const index = (state.index + step) % lines.length;
+    const host = lines[index];
+    const time = Math.floor(yohaku.now() / 1000);
+    const url = method === 'GET' ? buildUrl(host, path, opts.params) : host + '/' + path;
+
+    const headers = {
+      Tokenparam: String(time) + ',' + CLIENT_VERSION,
+      Token: yohaku.crypto.md5(String(time) + TOKEN_SALT),
+      accept: 'application/json',
+    };
+    if (session) {
+      headers.Authorization = 'Bearer ' + session.jwt;
+      if (session.avs) headers.Cookie = 'AVS=' + session.avs;
+    }
+
+    const init = { method: method, headers: headers };
+    if (method !== 'GET') init.form = opts.form || {};
+
+    let res;
+    try {
+      res = await yohaku.http(url, init);
+    } catch (error) {
+      lastError = error;
+      continue;
+    }
+
+    /* 403 和 401 一样是「这次请求被拒」，而服务器通常写了原因，那条信息比
+       「未授权」有用得多（密码错了、账号被封了）。 */
+    if (res.status === 401 || res.status === 403) {
+      let message = '未授权（站点拒绝了这次请求）';
+      try {
+        const envelope = JSON.parse(String(res.body));
+        message = text(envelope.errorMsg || envelope.msg) || message;
+      } catch (error) {}
+      /* 只有带着会话的请求被拒才说明会话死了；匿名请求被拒与会话无关。 */
+      if (session) clearSession();
+      throw new Error(message);
+    }
+    if (res.status === 400) {
+      let message = '请求被拒绝';
+      try {
+        const envelope = JSON.parse(String(res.body));
+        message = text(envelope.errorMsg || envelope.msg) || message;
+      } catch (error) {}
+      throw new Error(message);
+    }
+    if (res.status < 200 || res.status >= 300) {
+      lastError = new Error('HTTP ' + res.status + ' ' + path);
+      continue;
+    }
+
+    let envelope;
+    try {
+      envelope = JSON.parse(String(res.body));
+    } catch (error) {
+      lastError = new Error('响应不是 JSON');
+      continue;
+    }
+
+    const code = typeof envelope.code === 'number' ? envelope.code : 200;
+    if (code !== 200 && code !== 0) {
+      throw new Error(text(envelope.errorMsg || envelope.msg) || '站点返回 ' + code);
+    }
+
+    /* 成功的线路排到最前，下次先用它。 */
+    state.index = index;
+    return decodePayload(envelope.data, time);
+  }
+
+  throw new Error('所有线路都失败: ' + (lastError && lastError.message ? lastError.message : '未知错误'));
+}
+
+function get(path, params) {
+  return request(path, { params: params });
+}
+
+function post(path, form) {
+  return request(path, { method: 'POST', form: form || {} });
+}
+
+function listOf(payload) {
+  if (Array.isArray(payload)) return payload;
+  if (payload && Array.isArray(payload.content)) return payload.content;
+  if (payload && Array.isArray(payload.list)) return payload.list;
+  return [];
+}
+
+/** 线路表给的图片主机排第一，其余镜像作后备。 */
+function imageMirrors() {
+  const list = state.imageHost ? [state.imageHost] : [];
+  for (let i = 0; i < FALLBACK_IMAGES.length; i++) {
+    if (list.indexOf(FALLBACK_IMAGES[i]) < 0) list.push(FALLBACK_IMAGES[i]);
+  }
+  return list;
+}
+
+/**
+ * 接口给的相对路径 → 绝对地址；已经是绝对地址就原样返回。
+ *
+ * `slot`（页号）决定用哪一条镜像：同一章的所有页都走同一个域名时，浏览器
+ * 只有一条到那个域名的连接池，页与页严格排队，一章就慢成一章。
+ */
+function imageUrl(path, slot) {
+  if (!path) return '';
+  const value = text(path);
+  if (/^https?:\/\//i.test(value)) return value;
+  const mirrors = imageMirrors();
+  const at =
+    typeof slot === 'number' && isFinite(slot)
+      ? ((Math.trunc(slot) % mirrors.length) + mirrors.length) % mirrors.length
+      : 0;
+  return mirrors[at] + (value.charAt(0) === '/' ? value : '/' + value);
+}
+
+function summary(item) {
+  if (!item) return null;
+  return {
+    id: text(item.id),
+    name: text(item.name),
+    author: item.author,
+    image: text(item.image),
+    category: item.category,
+    category_sub: item.category_sub,
+    update_at: item.update_at,
+    total_photos: item.total_photos,
+    likes: item.likes,
+    total_views: item.total_views,
+    tags: item.tags,
+  };
+}
+
+function pageOf(items, page) {
+  const rows = items.map(summary);
+  return {
+    items: rows,
+    /* 站点不告诉总页数：上一页满就认为还有下一页。 */
+    next: rows.length > 0 ? String(page + 1) : undefined,
+  };
+}
+
+({
+
+  async latest(req) {
+    const page = Math.max(1, Math.trunc(req.index) || 1);
+    const payload = await get('latest', { page: page });
+    return pageOf(listOf(payload), page);
+  },
+
+  async search(query, req, opts) {
+    const page = Math.max(1, Math.trunc(req.index) || 1);
+    const params = { page: page };
+    if (query) params.search_query = query;
+    if (opts && opts.order) params.o = opts.order;
+    if (opts && opts.category) params.category = opts.category;
+    if (opts && opts.mainTag) params.main_tag = opts.mainTag;
+    if (opts && opts.subTag) params.sub_tag = opts.subTag;
+    const payload = await get('search', params);
+    const rows = listOf(payload);
+    const result = pageOf(rows, page);
+    const total = payload && payload.total !== undefined ? Number(payload.total) : undefined;
+    if (total !== undefined && isFinite(total)) result.total = total;
+    return result;
+  },
+
+  async popular(req, opts) {
+    const page = Math.max(1, Math.trunc(req.index) || 1);
+    const payload = await get('categories/filter', {
+      page: page,
+      c: (opts && opts.category) || '',
+      o: (opts && opts.order) || 'mr',
+    });
+    const rows = listOf(payload);
+    const result = pageOf(rows, page);
+    const total = payload && payload.total !== undefined ? Number(payload.total) : undefined;
+    if (total !== undefined && isFinite(total)) result.total = total;
+    return result;
+  },
+
+  async promote() {
+    const payload = await get('promote', {});
+    const sections = listOf(payload);
+    return sections.map(function (section) {
+      return {
+        id: text(section.id),
+        title: text(section.title),
+        type: section.type,
+        filter_val: section.filter_val,
+        content: listOf(section.content).map(summary),
+      };
+    });
+  },
+
+  async promoteList(id, page) {
+    const payload = await get('promote_list', { id: id, page: page || 1 });
+    return listOf(payload).map(summary);
+  },
+
+  async categories() {
+    const payload = await get('categories', {});
+    const rows = payload && Array.isArray(payload.categories) ? payload.categories : [];
+    return rows.map(function (row) {
+      return { id: text(row.id), title: text(row.title) };
+    });
+  },
+
+  async album(id) {
+    const detail = await get('album', { id: id });
+    if (!detail || detail.id === undefined || detail.id === null) throw new Error('没有这本漫画');
+    return detail;
+  },
+
+  async chapters(albumId) {
+    const info = await get('chapter', { id: albumId });
+    const series = info && Array.isArray(info.series) ? info.series : [];
+    return series.map(function (row) {
+      return { id: text(row.id), name: text(row.name), sort: row.sort };
+    });
+  },
+
+  async pages(chapterId) {
+    const payload = await get('comic_read', { id: chapterId });
+    if (!payload) throw new Error('没有拿到页数据');
+    const images = Array.isArray(payload.images) ? payload.images : [];
+    return {
+      payload: {
+        id: text(payload.id || chapterId),
+        name: text(payload.name),
+        scramble_id: payload.scramble_id,
+        total_page: payload.total_page,
+        series_id: payload.series_id,
+        real_link: payload.real_link,
+        images: images.map(function (row, index) {
+          return { page: index + 1, image: imageUrl(row.image, index) };
+        }),
+      },
+    };
+  },
+
+  cover(item) {
+    /* 站点已经不下发封面地址了（`image` 为空串），没有可猜的路径，
+       返回空让卡片画首字占位。 */
+    const url = imageUrl(item && item.image);
+    return url ? [url] : [];
+  },
+
+  /* ---- 账号 ------------------------------------------------------- */
+
+  async account() {
+    const session = readSession();
+    if (!session) return null;
+    return { name: session.name || '已登录', detail: session.detail || '' };
+  },
+
+  /**
+   * 登录：拿到 `jwttoken` 与 `s`（AVS 会话），都存进自己的盒子。
+   *
+   * 匿名发出去：带着旧会话登录，服务器会当成「已经是这个人」，换账号无效。
+   */
+  async signIn(username, password) {
+    const account = text(username).trim();
+    if (!account || !password) throw new Error('请输入用户名和密码');
+
+    const payload = await request('login', {
+      method: 'POST',
+      form: { username: account, password: password },
+      anonymous: true,
+    });
+
+    const jwt = payload && typeof payload.jwttoken === 'string' ? payload.jwttoken : '';
+    if (!jwt) throw new Error('登录响应里没有凭证');
+
+    const name = text(payload.nickname || payload.username || account);
+    const detail = payload.uid ? 'UID ' + text(payload.uid) : '';
+    writeSession({ jwt: jwt, avs: text(payload.s || ''), name: name, detail: detail });
+    return { name: name, detail: detail };
+  },
+
+  async signOut() {
+    try {
+      await post('logout', {});
+    } catch (error) {
+      /* 会话可能已经在服务器那边没了；本地照样清掉。 */
+    }
+    clearSession();
+  },
+
+  /** 收藏列表；没登录时是空的，不是错误。 */
+  async favorites(req) {
+    if (!readSession()) return { items: [], next: undefined };
+    const page = Math.max(1, Math.trunc((req && req.index) || 1));
+    const payload = await get('favorite', { page: page, folder_id: '', o: 'mr' });
+    const rows = listOf(payload);
+    const result = pageOf(rows, page);
+    const total = payload && payload.total !== undefined ? Number(payload.total) : undefined;
+    if (total !== undefined && isFinite(total)) result.total = total;
+    return result;
+  },
+
+  /**
+   * 收藏开关：服务器自己决定加还是取消，只回一个 `type` 或者一句话。
+   *
+   * 线上 2.1.12 有时既不回 `type` 也不回有用的 `msg`，那时 `added` 是
+   * `null`——界面据此说「状态未确认」，而不是把一个被拒绝的请求画成成功。
+   */
+  async toggleFavorite(id) {
+    const payload = await post('favorite', { aid: text(id) });
+    const data = payload || {};
+    const type = text(data.type);
+    const message = text(data.msg).trim();
+
+    let added = null;
+    if (type === 'add') added = true;
+    else if (type === 'del') added = false;
+    else if (/取消/.test(message)) added = false;
+    else if (/(加入|已收藏|收藏成功)/.test(message)) added = true;
+
+    return {
+      added: added,
+      message: message || (added === true ? '已加入收藏' : added === false ? '已取消收藏' : ''),
+    };
+  },
+
+});

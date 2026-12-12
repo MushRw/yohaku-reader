@@ -9,7 +9,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import type { ComicSummary } from '@yohaku/site';
-import { api } from '../lib/store';
 import { coverFor, coverKey, sourceFor, useCoverTick } from '../lib/source';
 import { navigate } from '../lib/router';
 import { categoryName, formatCount, timeAgo } from '../lib/format';
@@ -391,11 +390,9 @@ export function LazyImage({
       draggable={false}
       onLoad={() => {
         setState('ready');
-        api.noteImageHost(current, performance.now() - startedAt.current);
         onReady?.();
       }}
       onError={() => {
-        api.noteImageFail(current);
         if (last) {
           setState('error');
           return;

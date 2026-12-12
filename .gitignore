@@ -49,5 +49,14 @@ Thumbs.db
 # 手动归档的构建产物（CI 可在 Actions 页面重新下载）
 /release/
 
+# Written by scripts/checks/offline-source-check.mjs, served by the dev server
+# during the check and never part of the app.
+packages/app/public/__offline_check.html
+
 # Packed source packages produced by scripts/pack-source.mjs
 out/
+
+# The site source with its salts baked in — built from `main.js.in` by
+# scripts/build-site-source.mjs, never committed. The template is what is
+# publishable; this file is the secret.
+sources/site/main.js

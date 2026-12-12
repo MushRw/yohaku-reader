@@ -2,20 +2,15 @@
  * Cover URLs for an album id, from a screen that may have nothing else to ask
  * the API for.
  *
- * `coverSources` builds the URL on `img_host`, and `img_host` only exists once
- * `/setting` has answered. That is fine for a grid of cards — the cards are
- * painted from an API response, so the host is already known — but the two
- * screens that show a cover from *local* data (the history list and the
- * "pick up where you stopped" banner) can be the first thing after a cold
- * start. There the client answers with no candidates at all and the cover
- * silently never appears.
- *
- * So: if the list comes back empty, ask for the settings once and rebuild when
- * they land. Offline it stays empty, and a later visit tries again.
+ * Which is why this is a hook at all: the two screens that show a cover from
+ * *local* data (the history list and the "pick up where you stopped" banner)
+ * can be the first thing after a cold start, before the source has answered
+ * anything. They ask the source that owns the album, keyed by id, and a source
+ * that needs to load something first says so by answering empty and then
+ * announcing the URL.
  */
 
-import { useEffect, useMemo, useState } from 'react';
-import { api } from './store';
+import { useMemo } from 'react';
 import { coverFor } from './source';
 
 /**
@@ -29,27 +24,8 @@ import { coverFor } from './source';
  * source's 12345, so the cover has to be asked for from the right one.
  */
 export function useAlbumCover(albumId: string, slot = 0, source?: string): string[] {
-  const [ready, setReady] = useState(false);
-  const sources = useMemo(
-    () => coverFor({ id: albumId, name: '', source }, slot),
-    [albumId, ready, slot, source],
-  );
-
-  useEffect(() => {
-    if (sources.length > 0 || ready) return;
-    let alive = true;
-    void api.client
-      .ensureReady()
-      .catch(() => {
-        /* offline: no cover this time */
-      })
-      .then(() => {
-        if (alive) setReady(true);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [ready, sources]);
-
-  return sources;
+  /* A source that resolves its covers asynchronously (a script source) shows
+     a placeholder first and tells the card when the URL arrives; the card
+     re-renders on that event, so this hook has nothing to wait for. */
+  return useMemo(() => coverFor({ id: albumId, name: '', source }, slot), [albumId, slot, source]);
 }

@@ -37,6 +37,15 @@ export interface ScriptRequest {
   method: string;
   headers: Record<string, string>;
   body?: string;
+  /**
+   * Form fields, sent as `multipart/form-data` by the host.
+   *
+   * A separate option rather than "build the body yourself" because a form is
+   * what the sites that have accounts actually accept, and hand-rolling a
+   * multipart body in every source — with the right boundary — is the kind of
+   * detail that fails once and then looks like a rejected password.
+   */
+  form?: Record<string, string>;
   /** Response body should come back base64-encoded instead of as text. */
   binary: boolean;
 }
@@ -48,6 +57,20 @@ export interface ScriptResponse {
   body: string;
 }
 
+/**
+ * A source's own storage: strings, scoped by the app to one source.
+ *
+ * This is where a session token lives. The script cannot be given the app's
+ * `localStorage` — a `.ysrc` is somebody else's code, and the reader's library
+ * is not its to read — so it gets a private key-value box instead, persisted
+ * by the host.
+ */
+export interface ScriptStore {
+  get(key: string): string | null;
+  set(key: string, value: string): void;
+  remove(key: string): void;
+}
+
 export interface ScriptHost {
   /**
    * Perform one request. The host — not the sandbox — decides how (native
@@ -56,6 +79,8 @@ export interface ScriptHost {
   request(request: ScriptRequest): Promise<ScriptResponse>;
   /** Diagnostics from the script. Optional; without it `yohaku.log` is a no-op. */
   log?(message: string): void;
+  /** Per-source storage. Optional; without it the store behaves as empty and drops writes. */
+  store?: ScriptStore;
 }
 
 export interface SandboxOptions {
@@ -120,12 +145,21 @@ const PRELUDE = `
   var http = __host_http, md5 = __host_md5, aes = __host_aes;
   var b64d = __host_b64d, b64e = __host_b64e;
   var now = __host_now, sleep = __host_sleep, log = __host_log;
+  var sGet = __host_store_get, sSet = __host_store_set, sDel = __host_store_del;
 
   globalThis.yohaku = {
     http: function (url, init) {
       /* The host answers with JSON text (it crosses the boundary as a string);
          scripts get the object, which is the whole point of an API here. */
       return http(String(url), JSON.stringify(init === undefined ? null : init)).then(JSON.parse);
+    },
+    store: {
+      get: function (key) {
+        var value = sGet(String(key));
+        return value === null || value === undefined ? null : value;
+      },
+      set: function (key, value) { sSet(String(key), String(value)); },
+      delete: function (key) { sDel(String(key)); }
     },
     crypto: {
       md5: function (s) { return md5(String(s)); },
@@ -187,7 +221,8 @@ const PRELUDE = `
 const DELETE_NATIVES = `
 (function () {
   var names = ['__host_http', '__host_md5', '__host_aes', '__host_b64d',
-               '__host_b64e', '__host_now', '__host_sleep', '__host_log'];
+               '__host_b64e', '__host_now', '__host_sleep', '__host_log',
+               '__host_store_get', '__host_store_set', '__host_store_del'];
   for (var i = 0; i < names.length; i += 1) delete globalThis[names[i]];
 })();
 `;
@@ -338,6 +373,7 @@ export class ScriptSandbox {
               method: init.method ?? 'GET',
               headers: init.headers ?? {},
               body: init.body,
+              form: init.form,
               binary: init.binary === true,
             });
             return JSON.stringify(response);
@@ -372,6 +408,29 @@ export class ScriptSandbox {
           return ctx.undefined;
         },
       ],
+      /* Synchronous on purpose: a script reading a token back should not have
+         to await it, and the host's storage is synchronous anyway. */
+      [
+        '__host_store_get',
+        (args) => {
+          const value = this.host.store?.get(ctx.getString(args[0])) ?? null;
+          return value === null ? ctx.null : ctx.newString(value);
+        },
+      ],
+      [
+        '__host_store_set',
+        (args) => {
+          this.host.store?.set(ctx.getString(args[0]), ctx.getString(args[1]));
+          return ctx.undefined;
+        },
+      ],
+      [
+        '__host_store_del',
+        (args) => {
+          this.host.store?.remove(ctx.getString(args[0]));
+          return ctx.undefined;
+        },
+      ],
     ];
 
     for (const [name, impl] of natives) {
@@ -386,6 +445,7 @@ export class ScriptSandbox {
     method?: string;
     headers?: Record<string, string>;
     body?: string;
+    form?: Record<string, string>;
     binary?: boolean;
   } {
     if (!handle) return {};
@@ -400,10 +460,20 @@ export class ScriptSandbox {
           if (typeof value === 'string') headers[key] = value;
         }
       }
+      /* `form` is scoped the same way `headers` is: strings only, no nesting.
+         A source that needs a nested body can send `body` instead. */
+      const form: Record<string, string> = {};
+      if (record.form && typeof record.form === 'object' && !Array.isArray(record.form)) {
+        for (const [key, value] of Object.entries(record.form as Record<string, unknown>)) {
+          if (value === undefined || value === null) continue;
+          if (typeof value === 'string' || typeof value === 'number') form[key] = String(value);
+        }
+      }
       return {
         method: typeof record.method === 'string' ? record.method.toUpperCase() : undefined,
         headers,
         body: typeof record.body === 'string' ? record.body : undefined,
+        form: Object.keys(form).length > 0 ? form : undefined,
         binary: record.binary === true,
       };
     } catch {

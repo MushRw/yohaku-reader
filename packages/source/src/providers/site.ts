@@ -34,6 +34,7 @@ const CAPS: SourceCaps = {
   random: true,
   promote: true,
   hotTags: true,
+  account: true,
 };
 
 export class SiteSource implements Source {

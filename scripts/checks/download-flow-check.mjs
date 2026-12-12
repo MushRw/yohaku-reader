@@ -1,14 +1,17 @@
 /**
  * 下载链路：真的走一遍「点下载 → 字节落到 IndexedDB → 离线还能读」。
  *
- * 浏览器里取不到 CDN 字节（CDN 不回 CORS 头），所以这里用 CDP 的 Fetch 域
- * 把图片请求接过来，回一张 3 KB 的假页图，并补上 `Access-Control-Allow-Origin`。
- * 网络层是假的，但应用自己的排队、写库、状态、离线读都是真的。
+ * 源是一个现装的脚本图源（`.ysrc`）：两章、每章两页，页图由本脚本自己的
+ * http 服务提供。这样字节是真的从网络上取回来的（同源，不需要给 CDN 造假的
+ * CORS 头），而队列、写库、状态、离线读全是应用自己的代码。
+ *
+ * 顺带把「打包 → 导入 → 切换」这条新链路走一遍：应用里已经没有任何站点了，
+ * 再不验证这条，下载这条路下次坏掉就没人知道。
  */
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join, extname, resolve } from 'node:path';
 
 const REPO = resolve(import.meta.dirname, '../..');
@@ -17,7 +20,6 @@ const DIST = join(ROOT, 'packages/app/dist');
 const OUT = join(ROOT, '.build/dlflow');
 const PORT = 47851;
 const CDP = 9441;
-const ALBUM = process.argv[2] ?? '1464880';
 const EDGE = [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
@@ -25,6 +27,96 @@ const EDGE = [
 await mkdir(OUT, { recursive: true });
 
 const FAKE = (await readFile(join(import.meta.dirname, 'assets/fake-page.png'))).toString('base64');
+const PAGE = Buffer.from(FAKE, 'base64');
+
+/** 最小的 zip 写入器：包里只存不压，`.ysrc` 就是这么打的。 */
+function makeZip(files) {
+  const locals = [];
+  const centrals = [];
+  let offset = 0;
+  for (const file of files) {
+    const name = Buffer.from(file.name, 'utf8');
+    const data = file.data;
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    locals.push(local, name, data);
+
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(data.length, 24);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt32LE(offset, 42);
+    centrals.push(central, name);
+    offset += 30 + name.length + data.length;
+  }
+  const dir = Buffer.concat(centrals);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(files.length, 8);
+  eocd.writeUInt16LE(files.length, 10);
+  eocd.writeUInt32LE(dir.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, dir, eocd]);
+}
+
+const MANIFEST = {
+  format: 1,
+  id: 'dltest',
+  name: '下载测试源',
+  version: '1',
+  description: '两章两页，给下载链路用',
+  hosts: ['127.0.0.1'],
+  caps: { latest: true, search: true },
+};
+
+const SCRIPT = `
+({
+  async latest() {
+    return { items: [{ id: 'book1', name: '两页的测试书', author: '测试' }] };
+  },
+  async search() {
+    return { items: [{ id: 'book1', name: '两页的测试书', author: '测试' }] };
+  },
+  async album(id) {
+    return { id: id, name: '两页的测试书', author: '测试', description: '测试用的书' };
+  },
+  async chapters() {
+    return [{ id: 'ch1', name: '第 1 话' }, { id: 'ch2', name: '第 2 话' }];
+  },
+  async pages(chapterId) {
+    return {
+      payload: {
+        id: chapterId,
+        name: chapterId,
+        scramble_id: 0,
+        images: [
+          { page: 1, image: 'http://127.0.0.1:${PORT}/page-1.png' },
+          { page: 2, image: 'http://127.0.0.1:${PORT}/page-2.png' },
+        ],
+      },
+    };
+  },
+  cover() {
+    return [];
+  },
+});
+`;
+
+const PACKAGE = join(OUT, 'dltest.ysrc');
+writeFileSync(
+  PACKAGE,
+  makeZip([
+    { name: 'manifest.json', data: Buffer.from(JSON.stringify(MANIFEST, null, 2), 'utf8') },
+    { name: 'main.js', data: Buffer.from(SCRIPT, 'utf8') },
+  ]),
+);
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -36,6 +128,11 @@ const TYPES = {
 };
 const server = createServer(async (req, res) => {
   const url = req.url.split('?')[0];
+  if (url === '/page-1.png' || url === '/page-2.png') {
+    res.writeHead(200, { 'content-type': 'image/png' });
+    res.end(PAGE);
+    return;
+  }
   const rel = url === '/' ? 'index.html' : url.replace(/^\//, '');
   try {
     res.writeHead(200, { 'content-type': TYPES[extname(rel)] ?? 'application/octet-stream' });
@@ -147,7 +244,46 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? '✓' : '✗'} ${name}${detail ? `  ${detail}` : ''}`);
 };
 
-await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/#/detail/${ALBUM}` });
+/* 干净的一轮：上一个 profile 的下载记录会让「未下载」的断言失效。 */
+await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
+await until(`!!document.querySelector('.nav')`, 20000);
+await ev(`localStorage.clear()`);
+await send('Page.reload');
+await until(`!!document.querySelector('.nav')`, 20000);
+
+/* --- 装一个现打的 .ysrc -------------------------------------------- */
+async function pickFile(path) {
+  const { root } = await send('DOM.getDocument', { depth: -1 });
+  const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: 'input[type=file]' });
+  if (!nodeId) return 'no-input';
+  await send('DOM.setFileInputFiles', { files: [path], nodeId });
+  return 'ok';
+}
+
+await send('DOM.enable');
+await ev(`location.hash = '#/settings'`);
+await until(`document.body.textContent.includes('图源')`, 15000);
+const picked = await pickFile(PACKAGE);
+check('文件选择器拿到 .ysrc', picked === 'ok', picked);
+const added = await until(`document.body.textContent.includes('下载测试源')`, 15000);
+check('导入后出现在图源列表', added);
+
+await ev(`
+  (() => {
+    const row = [...document.querySelectorAll('.row')].find((r) => r.textContent.includes('下载测试源'));
+    const btn = [...row.querySelectorAll('button')].find((b) => b.textContent.includes('切换'));
+    btn.click();
+  })()
+`);
+await sleep(500);
+
+/* 首页的卡片就是这个源的最新列表。 */
+await ev(`location.hash = '#/'`);
+const card = await until(`document.querySelectorAll('.card').length > 0`, 20000);
+check('首页画出这个源的卡片', card);
+await ev(`document.querySelector('.card').click()`);
+await until(`location.hash.startsWith('#/detail/')`, 12000);
+
 const rowsIn = await until(`document.querySelectorAll('.chapter__dl').length > 0`, 40000);
 check('详情页出现章节下载按钮', rowsIn, `rows=${await ev(`document.querySelectorAll('.chapter__dl').length`)}`);
 
@@ -194,7 +330,7 @@ const stored = await ev(`(async () => {
 check('章节记录进库且标记 done', stored.chapters === 1 && stored.statuses[0] === 'done', JSON.stringify(stored.statuses));
 check('每一页都有字节', stored.pageRows > 0 && stored.bytes > 0,
   `${stored.pageRows} 页 / ${(stored.bytes / 1024).toFixed(1)} KB`);
-check('记录带源 id', stored.sources.length === 1 && stored.sources[0] === 'site', `sources=${stored.sources}`);
+check('记录带源 id', stored.sources.length === 1 && stored.sources[0] === 'dltest', `sources=${stored.sources}`);
 
 /* 离线读：把网络全部掐掉，再从详情进这一章 */
 const chapterIndex = await ev(`[...document.querySelectorAll('.chapter__dl')]

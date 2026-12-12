@@ -2,19 +2,20 @@
  * One source's settings.
  *
  * Sources differ in what they can be configured with, not in whether they have
- * a settings screen: a folder is to the local shelf what a line and an account
- * are to the site. Putting each source's own knobs behind its own row is what
- * keeps the global settings page about the app rather than about one backend.
+ * a settings screen: a folder is to the local shelf what an account is to the
+ * site. Putting each source's own knobs behind its own row is what keeps the
+ * global settings page about the app rather than about one backend.
  */
 
 import { useEffect, useState } from 'react';
-import { LOCAL_SOURCE_ID, getSource } from '@yohaku/source';
+import { LOCAL_SOURCE_ID, getSource, type Source, type SourceAccount } from '@yohaku/source';
 import { Icon, StateView } from '../components/ui';
 import { useApp } from '../lib/store';
 import { goBack, navigate } from '../lib/router';
 import { localSource } from '../lib/sources';
 import { pickFolder, readLocalRoot, writeLocalRoot } from '../lib/local-library';
 import { isDesktopShell } from '../lib/native-bridge';
+import { displayName, hasAccount, lastUsername, signIn, signOut } from '../lib/account';
 
 export function SourceSettingsPage({ id }: { id: string }) {
   const source = getSource(id);
@@ -37,9 +38,9 @@ export function SourceSettingsPage({ id }: { id: string }) {
   return (
     <>
       <SourceBar title={source.name} />
-      {source.id === LOCAL_SOURCE_ID ? (
-        <LocalFolderSettings />
-      ) : (
+      {source.id === LOCAL_SOURCE_ID ? <LocalFolderSettings /> : null}
+      {hasAccount(source) ? <AccountSettings source={source} /> : null}
+      {source.id !== LOCAL_SOURCE_ID && !hasAccount(source) ? (
         <div className="section">
           <div className="rows">
             <div className="row row--static">
@@ -51,8 +52,160 @@ export function SourceSettingsPage({ id }: { id: string }) {
             </div>
           </div>
         </div>
-      )}
+      ) : null}
     </>
+  );
+}
+
+/**
+ * The signed-in account for a source that has one.
+ *
+ * Two states, one block: signed out is a form, signed in is a row with the
+ * name and a way out. It sits on the source's page because the session is the
+ * source's — the app itself has no idea what an account is.
+ */
+function AccountSettings({ source }: { source: Source }) {
+  const { toast } = useApp();
+  /* Asked of *this* source, not of the active one: the page can be showing a
+     source the reader is not browsing. */
+  const [user, setUser] = useState<SourceAccount | null>(null);
+  const [username, setUsername] = useState(lastUsername);
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    setError('');
+    setUser(null);
+    void source
+      .account?.()
+      .then((next) => {
+        if (alive) setUser(next);
+      })
+      .catch(() => {
+        /* An unreachable line is not "signed out"; the form is the honest
+           fallback, and signing in again is what the reader would try. */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [source.id, tick]);
+
+  const submit = async () => {
+    if (busy) return;
+    if (!username.trim() || !password) {
+      setError('请输入用户名和密码');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const account = await signIn(source, username.trim(), password);
+      setPassword('');
+      setUser(account);
+      window.dispatchEvent(new Event('yohaku:account'));
+      toast(`已登录 ${displayName(account)}`);
+    } catch (e) {
+      /* The source's own wording: "无效的用户名和/或密码!" is more use than
+         "登录失败". */
+      const message = e instanceof Error && e.message ? e.message : '登录失败';
+      setError(message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const leave = async () => {
+    setBusy(true);
+    try {
+      await signOut(source);
+      setUser(null);
+      window.dispatchEvent(new Event('yohaku:account'));
+      toast('已退出登录');
+    } finally {
+      setBusy(false);
+    }
+    /* Re-ask once: a source that keeps its session somewhere surprising gets
+       the last word, not this page's assumption. */
+    setTick((value) => value + 1);
+  };
+
+  if (user) {
+    return (
+      <div className="section">
+        <div className="section__head">
+          <div className="section__title">账号</div>
+        </div>
+        <div className="rows">
+          <div className="row row--static">
+            <span className="accountbar__avatar accountbar__avatar--on">
+              {displayName(user).slice(0, 1).toUpperCase()}
+            </span>
+            <span className="row__label">
+              {displayName(user)}
+              <div className="row__sub">{user.detail || '已登录'}</div>
+            </span>
+          </div>
+          <button className="row" onClick={() => void leave()} disabled={busy}>
+            <Icon name="close" size={19} />
+            <span className="row__label">
+              退出登录
+              <div className="row__sub">只是清掉这台机器上的会话，不会注销账号</div>
+            </span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="section">
+      <div className="section__head">
+        <div className="section__title">账号</div>
+      </div>
+      <div className="fields">
+        <input
+          className="field"
+          placeholder="用户名"
+          value={username}
+          autoCapitalize="off"
+          autoCorrect="off"
+          autoComplete="username"
+          spellCheck={false}
+          onChange={(e) => {
+            setUsername(e.target.value);
+            setError('');
+          }}
+        />
+        <input
+          className="field"
+          type="password"
+          placeholder="密码"
+          value={password}
+          autoComplete="current-password"
+          onChange={(e) => {
+            setPassword(e.target.value);
+            setError('');
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') void submit();
+          }}
+        />
+        {error ? (
+          <div className="auth__error" role="alert">
+            {error}
+          </div>
+        ) : null}
+        <button className="btn btn--primary btn--block" onClick={() => void submit()} disabled={busy}>
+          {busy ? '登录中…' : '登录'}
+        </button>
+      </div>
+      <div className="small muted px mt-2">
+        登录后可同步收藏。账号密码交给这个图源自己处理，应用只保存它发回来的凭证。
+      </div>
+    </div>
   );
 }
 

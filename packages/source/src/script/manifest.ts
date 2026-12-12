@@ -70,6 +70,7 @@ const CAP_KEYS: Array<keyof SourceCaps> = [
   'random',
   'promote',
   'hotTags',
+  'account',
 ];
 
 /** Every capability off, ready to be selectively turned on. */
@@ -83,6 +84,7 @@ export function noCaps(): SourceCaps {
     random: false,
     promote: false,
     hotTags: false,
+    account: false,
   };
 }
 

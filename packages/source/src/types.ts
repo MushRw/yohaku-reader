@@ -59,6 +59,29 @@ export interface SourceCaps {
   promote: boolean;
   /** Trending keywords. */
   hotTags: boolean;
+  /**
+   * A signed-in account: `account`, `signIn`, `signOut` and `favorites`.
+   *
+   * Only a site with member accounts can answer these, and only that site
+   * wants them: a folder on this machine has no one to sign in as. The
+   * settings screen renders the account block from this flag, so a source
+   * that does not set it simply has no account anywhere in the UI.
+   */
+  account: boolean;
+}
+
+/**
+ * Who is signed in, as the source describes them.
+ *
+ * Deliberately not `MemberProfile`: the app has no business knowing the shape
+ * of one site's member object, only that there is a name to show and something
+ * to put underneath it.
+ */
+export interface SourceAccount {
+  /** Display name; shown verbatim in the settings row. */
+  name: string;
+  /** Optional second line (uid, email, membership level). */
+  detail?: string;
 }
 
 /**
@@ -173,6 +196,30 @@ export interface Source {
   promote?(): Promise<PromoteSection[]>;
   promoteList?(id: string, page?: number): Promise<SourcedSummary[]>;
   hotTags?(): Promise<string[]>;
+
+  /* ---- account ---------------------------------------------------- */
+
+  /** Who is signed in, or null. Cheap: called whenever settings opens. */
+  account?(): Promise<SourceAccount | null>;
+  /**
+   * Sign in and remember the session.
+   *
+   * Persistence is the source's problem: it holds the token in its own store,
+   * because the app must not be able to read one source's credentials — that
+   * is the whole point of the sandbox. A failure throws with a message worth
+   * showing the reader ("密码错误" beats "请求失败").
+   */
+  signIn?(username: string, password: string): Promise<SourceAccount>;
+  signOut?(): Promise<void>;
+  /** The signed-in reader's favourites, newest first. */
+  favorites?(req: PageRequest): Promise<AlbumPage>;
+  /**
+   * Add or remove one album, as the server decides.
+   *
+   * `added: null` means the server answered without saying which way it went;
+   * the caller must not claim success then.
+   */
+  toggleFavorite?(id: string): Promise<{ added: boolean | null; message: string }>;
 
   /** Headers an image request needs; undefined when the source needs none. */
   imageHeaders?(url: string): Record<string, string> | undefined;

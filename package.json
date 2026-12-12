@@ -17,6 +17,7 @@
     "dev": "npm run dev -w @yohaku/app",
     "test": "node --experimental-strip-types --test packages/site-api/test/*.test.mjs packages/source/test/*.test.mjs",
     "test:live": "npm run build -w @yohaku/site && node scripts/test-live.mjs",
+    "pack:site": "node --experimental-strip-types scripts/build-site-source.mjs && node scripts/pack-source.mjs sources/site out/yohaku-site.ysrc",
     "check": "node scripts/checks/run.mjs",
     "check:all": "npm run build && npm run check"
   }

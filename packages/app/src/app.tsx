@@ -20,7 +20,7 @@ import { NO_SOURCE_ID, useActiveSource } from './lib/active';
  * The four tabs are what the app opens on, and they are small. The reader is
  * not: it carries the canvas decode path, the offline store and the paging
  * maths, and it is 40% of the bundle that a phone had to parse before the feed
- * could paint a single card. Detail, settings, login and section follow the
+ * could paint a single card. Detail, settings and section follow the
  * same rule — each is one tap away, and on Android the chunk comes off local
  * disk, so the split costs nothing when it is actually needed.
  *
@@ -29,7 +29,6 @@ import { NO_SOURCE_ID, useActiveSource } from './lib/active';
 const ReaderPage = lazy(() => import('./pages/reader').then((m) => ({ default: m.ReaderPage })));
 const DetailPage = lazy(() => import('./pages/detail').then((m) => ({ default: m.DetailPage })));
 const SettingsPage = lazy(() => import('./pages/settings').then((m) => ({ default: m.SettingsPage })));
-const LoginPage = lazy(() => import('./pages/login').then((m) => ({ default: m.LoginPage })));
 const SectionPage = lazy(() => import('./pages/section').then((m) => ({ default: m.SectionPage })));
 const DiscoverPage = lazy(() => import('./pages/discover').then((m) => ({ default: m.DiscoverPage })));
 const AuthorPage = lazy(() => import('./pages/author').then((m) => ({ default: m.AuthorPage })));
@@ -193,7 +192,7 @@ function AppView() {
   }
 
   const fullBleed = route.name === 'detail';
-  const showNav = route.name !== 'detail' && route.name !== 'login';
+  const showNav = route.name !== 'detail';
 
   return (
     <div className={`app${showNav ? '' : ' app--no-nav'}`} ref={appRef}>
@@ -297,8 +296,6 @@ function renderPage(route: Route) {
       return <LibraryPage tab={route.tab} />;
     case 'settings':
       return <SettingsPage />;
-    case 'login':
-      return <LoginPage />;
     case 'detail':
       return <DetailPage id={route.id} src={route.src} />;
     case 'source':

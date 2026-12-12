@@ -12,13 +12,59 @@
  * question a reader should be able to answer from the settings screen.
  */
 
-import type { ScriptHost, ScriptRequest } from '@yohaku/source';
+import type { ScriptHost, ScriptRequest, ScriptStore } from '@yohaku/source';
 import { androidFetch } from './android-fetch';
 
 const REQUEST_TIMEOUT_MS = 20_000;
 const LOG_LIMIT = 100;
 
 const logs = new Map<string, string[]>();
+
+/**
+ * A source's private key-value box, kept in the app's storage under its own id.
+ *
+ * One JSON object per source keeps the key count flat — a source that writes
+ * fifty small values must not become fifty localStorage entries — and the id in
+ * the key is what stops two sources from reading each other's session.
+ */
+function storeFor(sourceId: string): ScriptStore {
+  const key = `yohaku.source.${sourceId}.store`;
+  const read = (): Record<string, string> => {
+    try {
+      const raw = localStorage.getItem(key);
+      const parsed = raw ? (JSON.parse(raw) as unknown) : null;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+      const record: Record<string, string> = {};
+      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+        if (typeof v === 'string') record[k] = v;
+      }
+      return record;
+    } catch {
+      return {};
+    }
+  };
+  const write = (record: Record<string, string>): void => {
+    try {
+      localStorage.setItem(key, JSON.stringify(record));
+    } catch {
+      /* Storage full or unavailable: the script sees a write that did not
+         stick, which is the same as a session that expires — not a crash. */
+    }
+  };
+  return {
+    get: (name) => read()[name] ?? null,
+    set: (name, value) => {
+      const record = read();
+      record[name] = value;
+      write(record);
+    },
+    remove: (name) => {
+      const record = read();
+      delete record[name];
+      write(record);
+    },
+  };
+}
 
 /** Append one diagnostic line, keeping the last `LOG_LIMIT`. */
 export function scriptLog(sourceId: string, message: string): void {
@@ -75,10 +121,24 @@ export function createScriptHost(sourceId: string): ScriptHost {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
       try {
+        /* A form becomes `FormData` here rather than in the script: the
+           boundary, the field ordering and the content type are the same
+           problem for every source, and getting them wrong looks exactly like
+           a rejected password. `body` is left alone for sources that need to
+           send something else. */
+        let payload: BodyInit | undefined;
+        if (request.form) {
+          const form = new FormData();
+          for (const [name, value] of Object.entries(request.form)) form.append(name, value);
+          payload = form;
+        } else if (request.method !== 'GET' && request.method !== 'HEAD') {
+          payload = request.body;
+        }
+
         const response = await androidFetch(request.url, {
           method: request.method,
           headers: request.headers,
-          body: request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body,
+          body: payload,
           signal: controller.signal,
         });
 
@@ -90,10 +150,14 @@ export function createScriptHost(sourceId: string): ScriptHost {
         if (!response.ok) {
           scriptLog(sourceId, `${request.method} ${request.url} → ${response.status}`);
         }
+        /* The source reached something: whatever was wrong about the network
+           is over. `store.tsx` turns this into the offline banner. */
+        window.dispatchEvent(new Event('yohaku:online'));
         return { status: response.status, headers, body };
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         scriptLog(sourceId, `${request.method} ${request.url} failed: ${message}`);
+        window.dispatchEvent(new Event('yohaku:offline'));
         throw error;
       } finally {
         clearTimeout(timer);
@@ -102,5 +166,6 @@ export function createScriptHost(sourceId: string): ScriptHost {
     log(message) {
       scriptLog(sourceId, message);
     },
+    store: storeFor(sourceId),
   };
 }

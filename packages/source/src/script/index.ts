@@ -24,5 +24,6 @@ export {
   type ScriptHost,
   type ScriptRequest,
   type ScriptResponse,
+  type ScriptStore,
 } from './runner.js';
 export { ScriptSource, isUnsupported, type ScriptSourceOptions } from './source.js';

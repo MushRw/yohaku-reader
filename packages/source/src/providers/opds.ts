@@ -56,6 +56,7 @@ const CAPS: SourceCaps = {
   random: false,
   promote: false,
   hotTags: false,
+  account: false,
 };
 
 /* ------------------------------------------------------------------ */

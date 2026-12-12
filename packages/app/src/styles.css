@@ -594,6 +594,15 @@ a {
   transform: scale(0.92);
 }
 
+/*
+ * The same footprint with nothing in it: a source without accounts has no
+ * favourite button, and the title beside it must not shift left and back
+ * between the two cases.
+ */
+.iconbtn--ghost {
+  visibility: hidden;
+}
+
 @media (hover: hover) {
   .iconbtn:hover {
     background: var(--bg-elev-2);

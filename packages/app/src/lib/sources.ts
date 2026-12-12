@@ -26,7 +26,6 @@ import {
   registerSource,
   unregisterSource,
 } from '@yohaku/source';
-import { siteSource } from './api';
 import { localLibrary } from './local-library';
 import { createScriptHost } from './script-host';
 import { listPackages, removePackage, installFile, type StoredPackage } from './script-files';
@@ -111,12 +110,10 @@ function instantiate(config: StoredSource): void {
 export function bootSources(): void {
   /* Order is the order of the settings list and the fallback for "no source
      chosen yet", so the local shelf comes first: a folder on this machine is
-     the thing a reader who has not touched any settings can actually use. */
+     the thing a reader who has not touched any settings can actually use.
+     The site is not built in any more — it is an imported `.ysrc`, so an app
+     that has never imported one simply does not know that site exists. */
   if (!getSource(localSource.id)) registerSource(localSource);
-  /* The site source has no storage entry of its own — it is whatever the app
-     was built with. Registered unconditionally, switched off by the deny list
-     in `active.ts` if that is what the user chose. */
-  if (!getSource(siteSource.id)) registerSource(siteSource);
   for (const config of readStoredSources()) instantiate(config);
 }
 

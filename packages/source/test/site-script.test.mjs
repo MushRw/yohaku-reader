@@ -1,0 +1,223 @@
+/**
+ * 站点源（`.ysrc`）的协议实现，用真沙箱跑、用假服务器喂。
+ *
+ * 这条源的价值全在「请求签名对不对、响应解得开不开、形状是否满足契约」，
+ * 三件都能在本地验证，不需要连上游：假服务器按真实格式加密应答，
+ * 脚本照常解密，然后按图源契约返回。
+ */
+import { createCipheriv, createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { ScriptSource, parseManifest } from '../dist/index.js';
+import { renderSiteSource } from '../../../scripts/lib/render-site-source.mjs';
+
+const REPO = resolve(import.meta.dirname, '../../..');
+
+/* 测试用假盐：模板是提交的、真实盐只在 `site.ts` 里，所以这里自己编一套
+   注入进去，两边对得上就行。这样这条测试本身可以入库，也不会泄露任何东西。 */
+const TOKEN_SALT = 'test-token-salt';
+const CONTENT_SALT = 'test-content-salt';
+const BOOTSTRAP_SALT = 'test-bootstrap-salt';
+
+const CODE = renderSiteSource(readFileSync(join(REPO, 'sources/site/main.js.in'), 'utf8'), {
+  tokenSalt: TOKEN_SALT,
+  contentSalts: [CONTENT_SALT],
+  bootstrapSalt: BOOTSTRAP_SALT,
+});
+const MANIFEST = parseManifest(
+  JSON.parse(readFileSync(join(REPO, 'sources/site/manifest.json'), 'utf8')),
+);
+
+const md5 = (value) => createHash('md5').update(value).digest('hex');
+const encrypt = (plain, key) => {
+  const cipher = createCipheriv('aes-256-ecb', Buffer.from(key, 'utf8'), null);
+  return Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]).toString('base64');
+};
+
+let pass = 0;
+let fail = 0;
+const check = (name, got, want) => {
+  if (JSON.stringify(got) === JSON.stringify(want)) pass++;
+  else {
+    fail++;
+    console.log(`FAIL ${name}\n  got  ${JSON.stringify(got)}\n  want ${JSON.stringify(want)}`);
+  }
+};
+
+const ALBUM = {
+  id: '1033833',
+  name: 'Beautiful Days',
+  author: '六月 姊接',
+  image: '',
+  update_at: 1797003768,
+  total_photos: 2,
+};
+
+const requests = [];
+
+/**
+ * 源自己的盒子，跨调用保留。
+ *
+ * 登录把会话写进来，后面的收藏请求再读出去——这正是「会话持久化」要验证
+ * 的那条路径，所以测试里也得有个真的（内存里的）盒子。
+ */
+const box = new Map();
+const store = {
+  get: (key) => (box.has(key) ? box.get(key) : null),
+  set: (key, value) => box.set(key, value),
+  remove: (key) => box.delete(key),
+};
+
+/** 一台按真实协议应答的假站点。 */
+const host = {
+  async request({ url, method, headers, form }) {
+    requests.push({ url, method, headers, form });
+
+    if (url.includes('newsvr')) {
+      const body = encrypt(
+        JSON.stringify({
+          Server: ['www.example.invalid'],
+          jm3_Server: [['www.example.invalid', '线路1']],
+          img_host: 'https://cdn-msp.example.invalid',
+        }),
+        md5(BOOTSTRAP_SALT),
+      );
+      return { status: 200, headers: {}, body };
+    }
+
+    /* 应答必须用请求自己的时间戳加密，否则脚本解不开——这同时证明了
+       它把时间戳算在了每一次请求上，而不是模块加载时。 */
+    const time = String(headers.Tokenparam).split(',')[0];
+    const reply = (data) => ({
+      status: 200,
+      headers: {},
+      body: JSON.stringify({ code: 200, data: encrypt(JSON.stringify(data), md5(time + CONTENT_SALT)) }),
+    });
+
+    const path = new URL(url).pathname;
+
+    if (path === '/latest') return reply({ content: [ALBUM] });
+    if (path === '/search') return reply({ total: 41, content: [ALBUM] });
+    if (path === '/categories/filter') return reply({ total: 7, content: [ALBUM] });
+    if (path === '/album') return reply({ ...ALBUM, series: [{ id: '1033833', name: '' }] });
+    if (path === '/chapter') return reply({ series: [{ id: '1033833', name: '第 1 话' }, { id: '1033978', name: '第 2 话' }] });
+    if (path === '/login') {
+      /* 登录必须匿名：带着旧会话去登录，服务器会说「你已经是这个人了」。 */
+      if (headers.Authorization || headers.Cookie) return { status: 400, headers: {}, body: '' };
+      if (!form || form.username !== 'reader' || form.password !== 'secret') {
+        return {
+          status: 401,
+          headers: {},
+          body: JSON.stringify({ errorMsg: '无效的用户名和/或密码!' }),
+        };
+      }
+      return reply({ jwttoken: 'jwt-abc', s: 'avs-1', nickname: '小明', uid: 42 });
+    }
+    if (path === '/logout') return reply({});
+    if (path === '/favorite') {
+      /* 收藏是登录态接口：两个头缺一不可。 */
+      if (headers.Authorization !== 'Bearer jwt-abc' || headers.Cookie !== 'AVS=avs-1') {
+        return { status: 401, headers: {}, body: JSON.stringify({ errorMsg: '请先登录' }) };
+      }
+      if (method === 'POST') {
+        return reply({ type: 'del', msg: '已取消收藏' });
+      }
+      return reply({ total: 3, content: [ALBUM] });
+    }
+    if (path === '/comic_read') {
+      return reply({
+        id: '1033833',
+        name: '第 1 话',
+        scramble_id: '220980',
+        images: [{ page: 1, image: '/media/photos/1033833/00001.jpg' }, { page: 2, image: '/media/photos/1033833/00002.jpg' }],
+      });
+    }
+    return { status: 404, headers: {}, body: '' };
+  },
+  store,
+};
+
+const source = new ScriptSource({ manifest: MANIFEST, code: CODE, host, callTimeoutMs: 5000 });
+
+const latest = await source.latest({ index: 1 });
+check('最新一条', latest.items.map((i) => i.id), ['1033833']);
+check('条目带来源', latest.items[0].source, 'site');
+check('满页意味着还有下一页', latest.next, '2');
+
+const latestRequest = requests.find((r) => r.url.includes('/latest'));
+check('请求带页码和语言', /page=1/.test(latestRequest.url) && /lang=TW/.test(latestRequest.url), true);
+
+const time = String(latestRequest.headers.Tokenparam).split(',')[0];
+check('Token 是时间戳加盐的 md5', latestRequest.headers.Token, md5(time + TOKEN_SALT));
+check('Tokenparam 带客户端版本', latestRequest.headers.Tokenparam.endsWith(',2.1.12'), true);
+
+const search = await source.search('days', { index: 1 });
+check('搜索总数透传', search.total, 41);
+check('搜索关键词进入请求', requests.some((r) => /search_query=days/.test(r.url)), true);
+
+const album = await source.album('1033833');
+check('详情名', album.name, 'Beautiful Days');
+
+const chapters = await source.chapters('1033833');
+check('章节列表', chapters.map((c) => c.id), ['1033833', '1033978']);
+check('章节名', chapters[1].name, '第 2 话');
+
+const pages = await source.pages('1033833');
+check('页数', pages.payload.images.length, 2);
+check('图片地址补成绝对', pages.payload.images[0].image, 'https://cdn-msp.example.invalid/media/photos/1033833/00001.jpg');
+check('解扰阈值透传', pages.payload.scramble_id, '220980');
+
+/* `cover` is synchronous in the contract but the script sits behind a VM
+   boundary, so the first call always answers empty and the real list shows up
+   one tick later — that is the documented behaviour, and the test has to go
+   through it rather than around it. */
+const coverItem = { id: 'cover1', image: '/media/x.jpg' };
+check('第一次问封面是空（还没过 VM）', source.cover(coverItem), []);
+await new Promise((resolve) => setTimeout(resolve, 300));
+check('封面地址补全', source.cover(coverItem), [
+  'https://cdn-msp.example.invalid/media/x.jpg',
+]);
+check('没有封面地址时不瞎猜', source.cover({ id: '1033833', image: '' }), []);
+
+/* 线路表只该拉一次：每次请求都重新拉会把首屏拖成三倍。 */
+const bootstrapCalls = requests.filter((r) => r.url.includes('newsvr')).length;
+check('线路表只拉一次', bootstrapCalls, 1);
+
+/* --- 账号与收藏 ---------------------------------------------------- */
+
+check('没登录时没有账号', await source.account(), null);
+check('没登录时收藏是空列表', (await source.favorites({ index: 1 })).items, []);
+
+let loginError = '';
+try {
+  await source.signIn('reader', 'wrong');
+} catch (error) {
+  loginError = error.message;
+}
+check('密码错误时透出服务器的原话', loginError, '无效的用户名和/或密码!');
+check('登录失败不留会话', await source.account(), null);
+
+const me = await source.signIn('reader', 'secret');
+check('登录后拿到账号名', me.name, '小明');
+check('账号名之后可读回', (await source.account())?.name, '小明');
+
+const loginCall = requests.find((r) => r.url.endsWith('/login') && r.form?.password === 'secret');
+check('登录用表单字段', loginCall.form, { username: 'reader', password: 'secret' });
+check('登录不带旧凭证', !loginCall.headers.Authorization && !loginCall.headers.Cookie, true);
+
+const favourites = await source.favorites({ index: 1 });
+check('收藏列表', favourites.items.map((i) => i.id), ['1033833']);
+check('收藏条目带来源', favourites.items[0].source, 'site');
+const favCall = [...requests].reverse().find((r) => r.url.includes('/favorite'));
+check('收藏请求带登录态', favCall.headers.Authorization === 'Bearer jwt-abc' && favCall.headers.Cookie === 'AVS=avs-1', true);
+
+const toggled = await source.toggleFavorite('1033833');
+check('取消收藏从 msg 读出来', toggled.added, false);
+check('取消收藏带原话', toggled.message, '已取消收藏');
+
+await source.signOut();
+check('退出后没有账号', await source.account(), null);
+check('退出也清掉了拿到的会话', box.get('session.jwt'), undefined);
+
+console.log(`\n${pass} 通过 / ${fail} 失败`);
+process.exit(fail ? 1 : 0);

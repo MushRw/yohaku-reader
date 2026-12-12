@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "id": "site",
+  "name": "站点图源",
+  "version": "1.0.0",
+  "description": "从上游站点读取：最新、搜索、分类、推荐、详情与阅读。不随安装包分发，需要手动导入。",
+  "author": "yohaku",
+  "hosts": [
+    "*.region-a.example.invalid",
+    "*.region-b.example.invalid",
+    "*.example.com",
+    "*.example.invalid",
+    "*.example.invalid",
+    "*.example.invalid",
+    "*.example.invalid",
+    "*.example.invalid",
+    "*.example.invalid",
+    "*.example.invalid",
+    "*.example.invalid",
+    "*.example.invalid",
+    "*.example.invalid",
+    "*.example.invalid"
+  ],
+  "caps": {
+    "latest": true,
+    "search": true,
+    "popular": true,
+    "promote": true,
+    "categories": true,
+    "account": true
+  }
+}

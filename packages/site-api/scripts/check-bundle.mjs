@@ -1,21 +1,16 @@
 /**
- * Fails the build if the web bundle does not actually carry the real site
- * profile.
+ * Fails the build if the web bundle still carries the site's identity.
  *
- * The Tauri/Android/IPA artifacts all embed a *compressed* copy of
- * `packages/app/dist`, so inspecting a finished binary for `example.invalid`
- * proves nothing — the check has to read the bundle while it is still plain
- * text.
+ * The site is a `.ysrc` the user imports now, so the app must not know its
+ * hosts or its salts — that is the point of the split, and it is the kind of
+ * promise that quietly stops being true. A leftover import of the site client,
+ * a constant that reached the bundle through a helper module, and the identity
+ * is back inside every installer without anything failing.
  *
- * The assertion is positive rather than negative on purpose. `example.invalid`
- * lives in `PLACEHOLDER_SITE` inside `site-profile.ts`, which the bundler keeps
- * for `isSiteConfigured()` even on a correct build, so its presence says
- * nothing. Instead this pulls a bootstrap host out of `src/site.ts` and
- * requires that exact string to appear in the bundle: if the profile was not
- * compiled in, the host cannot be there.
- *
- * Host names are not printed — only whether they were found — so a CI log is
- * not a place to learn the deployment's endpoints.
+ * Negative assertion, unlike the check this replaces: the presence of a host
+ * is the bug. Names are never printed — only how many were looked for and how
+ * many were found — so a CI log is not a place to learn the deployment's
+ * endpoints.
  */
 
 import { readdirSync, readFileSync } from 'node:fs';
@@ -39,9 +34,15 @@ if (profile.includes('example.invalid')) {
   process.exit(1);
 }
 
-const hosts = [...profile.matchAll(/https:\/\/([^/'"\s]+)/g)].map((m) => m[1]);
-if (hosts.length === 0) {
-  console.error('[bundle] src/site.ts declares no bootstrap host — it is the stub copied from site.example.ts');
+/* Hosts, plus the salts: a request signature compiled into the app is just as
+   much a leak as the endpoint it signs for. */
+const needles = [
+  ...[...profile.matchAll(/https:\/\/([^/'"\s]+)/g)].map((m) => m[1]),
+  ...[...profile.matchAll(/(?:Salt|Salts)\s*[:=]\s*\[?\s*'([^']+)'/g)].map((m) => m[1]),
+].filter((value) => value.length >= 6);
+
+if (needles.length === 0) {
+  console.error('[bundle] src/site.ts declares no hosts or salts — it is the stub copied from site.example.ts');
   process.exit(1);
 }
 
@@ -60,11 +61,13 @@ if (files.length === 0) {
   process.exit(1);
 }
 
-const missing = hosts.filter((host) => !files.some((text) => text.includes(host)));
-if (missing.length === hosts.length) {
-  console.error('[bundle] the web bundle does not contain the configured profile —');
-  console.error('[bundle] it was built before src/site.ts existed, or from a stale dist');
+const found = needles.filter((needle) => files.some((text) => text.includes(needle)));
+if (found.length > 0) {
+  console.error(
+    `[bundle] the web bundle still carries the site: ${found.length}/${needles.length} identifiers found.`,
+  );
+  console.error('[bundle] it belongs in sources/site (the .ysrc), not in the app.');
   process.exit(1);
 }
 
-console.log(`[bundle] web bundle carries the configured profile (${hosts.length - missing.length}/${hosts.length} hosts)`);
+console.log(`[bundle] web bundle carries none of the site's ${needles.length} identifiers`);

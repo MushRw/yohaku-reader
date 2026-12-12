@@ -3,7 +3,7 @@
 一个图源就是**一个文件**。用户在图源设置里点「导入文件」选中它，App 校验后存到本机，
 之后它和内置源、OPDS 书库在图源列表里是同一种东西：可切换、可停用、可删除。
 
-装完之后 App 本身是空的（只剩自己带的那个内置源），用哪个源由用户自己导入。
+装完之后 App 里只有自带的本地文件夹源，用哪个站点的东西由你导入决定。
 
 ## 打包
 
@@ -20,6 +20,15 @@ node scripts/pack-source.mjs examples/demo out/demo.ysrc
 ```
 
 打包产物是一个 zip，文件名后缀 `.ysrc`。用 `unzip -l` 能直接看清里面有什么。
+
+## 带秘密的源
+
+有的站点要求每个请求带签名、响应还要解密，密钥不能进仓库。这种源用「模板 + 打包时注入」：
+提交 `main.js.in`，把密钥写成占位符，运行时生成的 `main.js` 才进包。
+
+仓库里的站点源就是照这个做的（`sources/site/`）：`scripts/lib/render-site-source.mjs` 负责替换，
+`scripts/build-site-source.mjs` 拿本机的部署档案填进去，`npm run pack:site` 串起两步。生成的
+`main.js` 记得写进 `.gitignore`——它是整个仓库里唯一含密钥的文件。
 
 ## manifest.json
 
@@ -64,6 +73,7 @@ node scripts/pack-source.mjs examples/demo out/demo.ysrc
 | `random` | 发现页显示「随便看看」 |
 | `promote` | 首页显示「推荐」位 |
 | `hotTags` | 搜索页显示热门词 |
+| `account` | 图源设置里出现「账号」：登录、退出、收藏 |
 
 没声明的能力，对应的入口不会出现；声明了却没实现，调用时会报「没有实现 xxx」。
 
@@ -88,7 +98,8 @@ ES module 的解析器只会多一个可以出错的入口，而这里唯一要�
 
 | API | 说明 |
 |---|---|
-| `yohaku.http(url, { method, headers, body, binary })` | 返回 `{ status, headers, body }`；`binary: true` 时 `body` 是 base64。只能访问 `hosts` 里的主机 |
+| `yohaku.http(url, { method, headers, body, form, binary })` | 返回 `{ status, headers, body }`；`form` 是对象，由宿主按 `multipart/form-data` 发出（登录、收藏这类写接口要的就是它）；`binary: true` 时 `body` 是 base64。只能访问 `hosts` 里的主机 |
+| `yohaku.store.get(key)` / `set(key, value)` / `delete(key)` | 这个图源自己的字符串键值盒子，持久保存。会话、上次选的文件夹之类只有源自己该读的东西放这里——应用读不到 |
 | `yohaku.crypto.md5(s)` | 十六进制 md5 |
 | `yohaku.crypto.aesEcbDecrypt(base64, key)` | AES-ECB 解密，返回 UTF-8 字符串 |
 | `yohaku.crypto.base64Decode(s)` / `base64Encode(s)` | 二进制串（一个字符一个字节）与 base64 互转 |
@@ -110,7 +121,21 @@ album(id)           -> 详情对象（至少有 id）
 chapters(albumId)   -> [{ id, name }]
 pages(chapterId)    -> { payload: { id, name, scramble_id, images: [{ page, image }] }, headers? }
 cover(item, slot)   -> [封面 URL]   ← 同步
+
+/* 只有声明了 caps.account 才需要 */
+account()                      -> { name, detail? } | null
+signIn(username, password)     -> { name, detail? }
+signOut()                      -> undefined
+favorites(req)                 -> { items, total?, next? }
+toggleFavorite(id)             -> { added, message }
 ```
+
+`signIn` 抛出的错误会被原样显示给用户，所以抛服务器自己的话（「无效的用户名和
+/或密码!」）比「登录失败」有用。凭证存在 `yohaku.store` 里，之后自己带在请求头
+上；应用既不读也不转交它们。
+
+`toggleFavorite` 返回 `added: null` 表示服务器没说清是加还是取消——界面会照实
+说「状态未确认」，而不是把一个被拒绝的请求画成成功。
 
 `req` 是 `{ index, cursor }`。`index` 从 1 开始；`cursor` 是上一页返回的 `next`，
 怎么用完全由源决定（页码、offset、不透明的 token 都行）。

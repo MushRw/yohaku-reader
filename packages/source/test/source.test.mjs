@@ -138,6 +138,7 @@ check('the built-in source claims everything it has', s.caps, {
   random: true,
   promote: true,
   hotTags: true,
+  account: true,
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

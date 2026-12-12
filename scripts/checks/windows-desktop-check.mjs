@@ -3,12 +3,15 @@
  *
  * 目的不是「像素级 UI 评审」，而是回答一句：在这台 Windows 机器上，
  * 首页 → 详情 → 阅读这条主链**真的能跑**，而且桌面布局没有横向溢出。
- * 图片是否降级用 naturalWidth 判定 —— 这直接证明 CDN 在这台机器上可达。
+ *
+ * 源是现打的一个 `.ysrc`，页图和封面都从本脚本的 http 服务取；应用里已经
+ * 没有内置站点了，所谓「主链能跑」就得由一条真实的源来证明。图片是否画出
+ * 来仍然用 naturalWidth 判定 —— 那是浏览器真的解码过的证据。
  */
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { readFile, mkdir } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join, extname, resolve } from 'node:path';
 
 const REPO = resolve(import.meta.dirname, '../..');
@@ -24,6 +27,104 @@ const EDGE = [
 
 await mkdir(OUT, { recursive: true });
 
+const PNG = await readFile(join(import.meta.dirname, 'assets/fake-page.png'));
+
+/** 最小的 zip 写入器：包里只存不压，`.ysrc` 就是这么打的。 */
+function makeZip(files) {
+  const locals = [];
+  const centrals = [];
+  let offset = 0;
+  for (const file of files) {
+    const name = Buffer.from(file.name, 'utf8');
+    const data = file.data;
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    locals.push(local, name, data);
+
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(data.length, 24);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt32LE(offset, 42);
+    centrals.push(central, name);
+    offset += 30 + name.length + data.length;
+  }
+  const dir = Buffer.concat(centrals);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(files.length, 8);
+  eocd.writeUInt16LE(files.length, 10);
+  eocd.writeUInt32LE(dir.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, dir, eocd]);
+}
+
+/* 八本书、每本六章、每章两页：够铺满 1280 的首页，也够撑出桌面两栏。 */
+const SCRIPT = `
+(function () {
+  var BOOKS = [];
+  for (var n = 0; n < 8; n++) {
+    BOOKS.push({ id: 'book' + n, name: '测试漫画 ' + (n + 1), author: '测试作者' });
+  }
+  function page(chapterId, index) {
+    return 'http://127.0.0.1:${PORT}/page-' + ((index % 2) + 1) + '.png';
+  }
+  return {
+    async latest() { return { items: BOOKS }; },
+    async search() { return { items: BOOKS }; },
+    async album(id) {
+      var book = BOOKS.filter(function (b) { return b.id === id; })[0] || BOOKS[0];
+      return { id: book.id, name: book.name, author: book.author, description: '桌面布局用的测试书' };
+    },
+    async chapters(albumId) {
+      var rows = [];
+      for (var n = 0; n < 6; n++) rows.push({ id: albumId + '-c' + n, name: '第 ' + (n + 1) + ' 话' });
+      return rows;
+    },
+    async pages(chapterId) {
+      return {
+        payload: {
+          id: chapterId,
+          name: chapterId,
+          scramble_id: 0,
+          images: [
+            { page: 1, image: 'http://127.0.0.1:${PORT}/page-1.png' },
+            { page: 2, image: 'http://127.0.0.1:${PORT}/page-2.png' },
+          ],
+        },
+      };
+    },
+    cover() { return ['http://127.0.0.1:${PORT}/page-1.png']; },
+  };
+})();
+`;
+
+const MANIFEST = {
+  format: 1,
+  id: 'wintest',
+  name: '桌面测试源',
+  version: '1',
+  description: '八本六章，给桌面布局用',
+  hosts: ['127.0.0.1'],
+  caps: { latest: true, search: true },
+};
+
+const PACKAGE = join(OUT, 'wintest.ysrc');
+writeFileSync(
+  PACKAGE,
+  makeZip([
+    { name: 'manifest.json', data: Buffer.from(JSON.stringify(MANIFEST, null, 2), 'utf8') },
+    { name: 'main.js', data: Buffer.from(SCRIPT, 'utf8') },
+  ]),
+);
+
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -36,6 +137,11 @@ const TYPES = {
 
 const server = createServer(async (req, res) => {
   const url = req.url.split('?')[0];
+  if (url === '/page-1.png' || url === '/page-2.png') {
+    res.writeHead(200, { 'content-type': 'image/png' });
+    res.end(PNG);
+    return;
+  }
   const rel = url === '/' ? 'index.html' : url.replace(/^\//, '');
   try {
     const body = await readFile(join(DIST, rel));
@@ -148,12 +254,40 @@ const check = async (name, fn) => {
 
 const loadedAt = async () => waitFor("document.readyState === 'complete' && !!document.querySelector('.app')");
 
+/** Hand a real file to the hidden <input type=file>, as a picker would. */
+async function pickFile(path) {
+  const { root } = await send('DOM.getDocument', { depth: -1 });
+  const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: 'input[type=file]' });
+  if (!nodeId) return 'no-input';
+  await send('DOM.setFileInputFiles', { files: [path], nodeId });
+  return 'ok';
+}
+
+await send('DOM.enable');
+
 await check('主页外壳挂载', async () => (await loadedAt()) && true);
 
-await check('首页出卡片（真实接口）', async () => {
+/* 干净的一轮，然后装源、切源：首页的卡片来自这个源，而不是某个内置的东西。 */
+await evalJs(`localStorage.clear()`);
+await send('Page.reload');
+await waitFor("!!document.querySelector('.app')", 20000);
+await evalJs(`location.hash = '#/settings'`);
+await waitFor("document.body.textContent.includes('图源')", 15000);
+const picked = await pickFile(PACKAGE);
+await waitFor("document.body.textContent.includes('桌面测试源')", 15000);
+await evalJs(`
+  (() => {
+    const row = [...document.querySelectorAll('.row')].find((r) => r.textContent.includes('桌面测试源'));
+    [...row.querySelectorAll('button')].find((b) => b.textContent.includes('切换')).click();
+  })()
+`);
+await sleep(600);
+await evalJs(`location.hash = '#/'`);
+
+await check('首页出卡片（来自导入的源）', async () => {
   const ok = await waitFor("document.querySelectorAll('.card').length >= 6", 30000);
   const n = await evalJs("document.querySelectorAll('.card').length");
-  return { ok: ok && n >= 6, detail: `card=${n}` };
+  return { ok: ok && n >= 6, detail: `card=${n} pick=${picked}` };
 });
 
 await check('封面图真的解码了', async () => {
@@ -287,11 +421,12 @@ await check('回书架，四个分类都在', async () => {
   const r = await evalJs(`(() => {
     const body = document.querySelector('.app__body')?.innerText ?? '';
     return {
-      tabs: ['最近阅读', '追更', '收藏', '下载'].filter((t) => body.includes(t)).length,
+      tabs: ['最近阅读', '追更', '下载'].filter((t) => body.includes(t)).length,
       text: body.replace(/\\s+/g, ' ').slice(0, 50)
     };
   })()`);
-  return { ok: ok && r.tabs === 4, detail: `${r.tabs}/4 tab / ${r.text}` };
+  /* 收藏是站点那种带账号的源才有的 tab，这个源没有账号。 */
+  return { ok: ok && r.tabs === 3, detail: `${r.tabs}/3 tab / ${r.text}` };
 });
 await shot('04-library-1280.png');
 

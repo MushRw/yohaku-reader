@@ -32,6 +32,7 @@ import type {
   PopularQuery,
   SearchQuery,
   Source,
+  SourceAccount,
   SourceCaps,
   SourcedChapter,
   SourcedDetail,
@@ -103,6 +104,9 @@ export class ScriptSource implements Source {
         return this.host.request(request);
       },
       log: (message) => this.host.log?.(message),
+      /* The store is already the source's own box — the host was built with
+         this source's id — so it passes through unchanged. */
+      store: this.host.store,
     };
   }
 
@@ -351,6 +355,66 @@ export class ScriptSource implements Source {
   hotTags(): Promise<string[]> {
     if (!this.caps.hotTags) this.unsupported('hotTags');
     return this.invoke('hotTags', []);
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Account                                                           */
+  /* ---------------------------------------------------------------- */
+
+  /**
+   * Script sources answer `account()` with `null` or `{ name, detail? }`.
+   *
+   * A source that advertises the capability but has not implemented the
+   * method would otherwise make the settings screen spin forever; the `null`
+   * here is "no account", which is also what a signed-out source says.
+   */
+  async account(): Promise<SourceAccount | null> {
+    if (!this.caps.account) return null;
+    if (!(await this.hasMethod('account'))) return null;
+    const raw = await this.invoke<unknown>('account', []);
+    const record = raw as Partial<SourceAccount> | null;
+    if (!record || typeof record !== 'object') return null;
+    const name = typeof record.name === 'string' ? record.name.trim() : '';
+    if (!name) return null;
+    return { name, detail: typeof record.detail === 'string' ? record.detail : undefined };
+  }
+
+  async signIn(username: string, password: string): Promise<SourceAccount> {
+    if (!this.caps.account) this.unsupported('signIn');
+    const raw = await this.invoke<unknown>('signIn', [username, password]);
+    const record = (raw ?? {}) as Partial<SourceAccount>;
+    const name = typeof record.name === 'string' ? record.name.trim() : '';
+    if (!name) throw new ScriptError(`${this.name} 登录后没有回报账号名`);
+    return { name, detail: typeof record.detail === 'string' ? record.detail : undefined };
+  }
+
+  async signOut(): Promise<void> {
+    if (!this.caps.account) return;
+    if (!(await this.hasMethod('signOut'))) return;
+    await this.invoke('signOut', []);
+  }
+
+  favorites(req: PageRequest): Promise<AlbumPage> {
+    if (!this.caps.account) this.unsupported('favorites');
+    return this.invoke<unknown>('favorites', [req]).then((raw) => this.pageOf(raw, '收藏'));
+  }
+
+  async toggleFavorite(id: string): Promise<{ added: boolean | null; message: string }> {
+    if (!this.caps.account) this.unsupported('toggleFavorite');
+    const raw = (await this.invoke<unknown>('toggleFavorite', [id])) as
+      | { added?: unknown; message?: unknown }
+      | null;
+    const added = typeof raw?.added === 'boolean' ? raw.added : null;
+    const message = typeof raw?.message === 'string' ? raw.message : '';
+    return { added, message };
+  }
+
+  /** Question the VM once per method name; booting is idempotent. */
+  private async hasMethod(name: string): Promise<boolean> {
+    return this.serial(async () => {
+      const sandbox = await this.boot();
+      return sandbox.has(name);
+    });
   }
 
   private listOf(raw: unknown, what: string): SourcedSummary[] {

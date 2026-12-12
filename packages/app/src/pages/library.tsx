@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ComicSummary } from '@yohaku/site';
-import { api, useApp } from '../lib/store';
-import { coverFor, sourceInstalled } from '../lib/source';
+import { useApp } from '../lib/store';
+import { sourceInstalled } from '../lib/source';
 import { usePagedList } from '../lib/usePagedList';
 import { useSentinel } from '../lib/useSentinel';
 import {
@@ -27,7 +27,8 @@ import { useAlbumCover } from '../lib/cover';
 import { registerBackHandler } from '../lib/backButton';
 import { navigate, srcParam, type LibraryTab } from '../lib/router';
 import { usePrefs } from '../lib/prefs';
-import { displayName, goToLogin, useAccount } from '../lib/account';
+import { displayName, goToLogin, hasAccount, useAccount } from '../lib/account';
+import { activeSource, useActiveSource } from '../lib/active';
 import {
   cancelDownload,
   clearAutoChapters,
@@ -46,7 +47,7 @@ import {
 
 type Tab = LibraryTab;
 
-const LIBRARY_TABS = [
+const ALL_TABS = [
   { value: 'recent', label: '最近阅读' },
   { value: 'follow', label: '追更' },
   { value: 'favorite', label: '收藏' },
@@ -55,6 +56,18 @@ const LIBRARY_TABS = [
 
 export function LibraryPage({ tab: requested }: { tab?: Tab }) {
   const [tab, setTab] = useState<Tab>(requested ?? 'recent');
+  /* 收藏 is a source's feature, not the shelf's: a folder on this machine has
+     nobody to keep a list for, so the tab is not offered at all. */
+  const source = useActiveSource();
+  const tabs = useMemo(
+    () => (hasAccount(source) ? ALL_TABS : ALL_TABS.filter((t) => t.value !== 'favorite')),
+    [source.id],
+  );
+  /* Switching to a source without accounts must not strand the page on a tab
+     that no longer exists. */
+  useEffect(() => {
+    if (tab === 'favorite' && !hasAccount(source)) setTab('recent');
+  }, [source.id, tab]);
 
   /* Deep links from settings (`#/library/download`) arrive as a new prop while
      this component stays mounted. */
@@ -73,7 +86,7 @@ export function LibraryPage({ tab: requested }: { tab?: Tab }) {
 
       <AccountBar />
 
-      <Segmented items={LIBRARY_TABS} value={tab} onChange={setTab} />
+      <Segmented items={tabs} value={tab} onChange={setTab} />
 
       {tab === 'download' ? (
         <Downloads />
@@ -90,10 +103,12 @@ export function LibraryPage({ tab: requested }: { tab?: Tab }) {
 
 function AccountBar() {
   const user = useAccount();
+  const source = useActiveSource();
+  if (!hasAccount(source)) return null;
   return (
     <button
       className="accountbar"
-      onClick={() => (user ? navigate({ name: 'settings' }) : goToLogin())}
+      onClick={() => goToLogin(source)}
     >
       <span className={`accountbar__avatar${user ? ' accountbar__avatar--on' : ''}`}>
         {user ? displayName(user).slice(0, 1).toUpperCase() : <Icon name="heart" size={17} />}
@@ -169,12 +184,9 @@ function FilterField({
 
 function RecentShelf() {
   const [recent, setRecent] = useState<RecentEntry[]>(readRecent);
-  /** The account's own reading history, as the server knows it. */
-  const [cloud, setCloud] = useState<ComicSummary[]>([]);
   const [filter, setFilter] = useState('');
   /** The entry whose ⋯ menu is open, if any. */
   const [menu, setMenu] = useState<RecentEntry | null>(null);
-  const user = useAccount();
   const { toast } = useApp();
 
   /*
@@ -206,38 +218,13 @@ function RecentShelf() {
   }, [menu]);
 
   /*
-   * Local history knows which *chapter* was read on this device; the server
-   * history lists albums. Every recent entry now records its album id, so the
-   * cloud block only adds what this device has never opened — the same comic
-   * used to appear twice, once per block.
+   * History is this device's, and only this device's.
+   *
+   * It used to be the local list plus whatever the account had watched
+   * elsewhere, which meant one comic could appear twice and a reader without an
+   * account got a shorter page for reasons the screen never explained. The
+   * account's history endpoint went with the site client.
    */
-  useEffect(() => {
-    if (!user) {
-      setCloud([]);
-      return;
-    }
-    let dead = false;
-    void api
-      .history(1)
-      .then((items) => {
-        if (!dead) setCloud(items);
-      })
-      .catch(() => {
-        if (!dead) setCloud([]);
-      });
-    return () => {
-      dead = true;
-    };
-  }, [user]);
-
-  const localAlbums = useMemo(
-    () => new Set(recent.map((entry) => String(entry.albumId ?? entry.id))),
-    [recent],
-  );
-  const cloudOnly = useMemo(
-    () => cloud.filter((item) => !localAlbums.has(String(item.id))),
-    [cloud, localAlbums],
-  );
 
   const needle = filter.trim().toLowerCase();
   const shownRecent = useMemo(
@@ -247,22 +234,12 @@ function RecentShelf() {
         : recent,
     [recent, needle],
   );
-  const shownCloud = useMemo(
-    () =>
-      needle
-        ? cloudOnly.filter((item) =>
-            matches(needle, item.name, cleanAuthor(item.author), String(item.id), ...(item.tags ?? [])),
-          )
-        : cloudOnly,
-    [cloudOnly, needle],
-  );
-
-  if (recent.length === 0 && cloudOnly.length === 0) {
+  if (recent.length === 0) {
     return <StateView icon="library" title="还没有阅读记录" detail="打开任意一本漫画后会出现在这里" />;
   }
 
-  const total = recent.length + cloudOnly.length;
-  const nothingMatched = shownRecent.length === 0 && shownCloud.length === 0;
+  const total = recent.length;
+  const nothingMatched = shownRecent.length === 0;
 
   return (
     <>
@@ -323,32 +300,6 @@ function RecentShelf() {
               </div>
             );
           })}
-        </div>
-      ) : null}
-
-      {shownCloud.length > 0 ? (
-        <div className="section">
-          <div className="section__head">
-            <div className="section__title">账号阅读记录</div>
-          </div>
-          <div className="rows">
-            {shownCloud.map((item) => (
-              <button
-                key={String(item.id)}
-                className="row recent"
-                onClick={() => navigate({ name: 'detail', id: String(item.id) })}
-              >
-                <span className="recent__cover">
-                  <img src={coverFor(item)[0]} alt="" loading="lazy" decoding="async" />
-                </span>
-                <span className="row__label">
-                  <span className="recent__name">{item.name}</span>
-                    <div className="row__sub">记在账号里 · 换设备也能看到</div>
-                </span>
-                <Icon name="right" size={16} strokeWidth={2.2} />
-              </button>
-            ))}
-          </div>
         </div>
       ) : null}
 
@@ -606,6 +557,7 @@ function chapterLabel(entry: FollowEntry): string {
 
 function FavoritesTab() {
   const user = useAccount();
+  const source = useActiveSource();
   if (!user) {
     return (
       <StateView
@@ -613,20 +565,39 @@ function FavoritesTab() {
         title="登录后可同步收藏"
         detail="收藏保存在账号里，换设备登录也能看到"
         actionLabel="去登录"
-        onAction={goToLogin}
+        onAction={() => goToLogin(source)}
       />
     );
   }
-  return <Favorites userId={String(user.uid ?? user.username ?? 'me')} />;
+  return <Favorites sourceId={source.id} />;
 }
 
 /** How many matches are enough before the auto-paging below stops. */
 const FILTER_ENOUGH = 12;
 
-function Favorites({ userId }: { userId: string }) {
-  /* Keyed by account: switching accounts must not show the previous one's list
-     for a frame, and a stale page cursor would be worse than a reload. */
-  const list = usePagedList<ComicSummary>((page) => api.favorites(page), `fav:${userId}`);
+/**
+ * One page of the active source's favourites, as the paged-list hook wants it.
+ *
+ * The hook predates sources and hands back rows; a source answers with an
+ * `AlbumPage`, which also carries the cursor for the next one. Flattening here
+ * keeps the cursor out of the hook — it asks for "page N", which is what every
+ * source with a publish date answers to anyway.
+ */
+async function loadFavourites(page: number): Promise<ComicSummary[]> {
+  const source = activeSource();
+  if (!source.favorites) return [];
+  const result = await source.favorites({ index: page });
+  return result.items;
+}
+
+function Favorites({ sourceId }: { sourceId: string }) {
+  /* Keyed by source: switching sources must not show the previous one's list
+     for a frame, and a stale page cursor would be worse than a reload. The
+     list itself comes from the active source — it is that site's shelf. */
+  const list = usePagedList<ComicSummary>(
+    (page) => loadFavourites(page),
+    `fav:${sourceId}`,
+  );
   /* The shelf used to render page one and stop: there was no sentinel at all,
      so a favourites list longer than one page had no way to grow. */
   const sentinel = useSentinel(list.loadMore, list.items.length > 0);

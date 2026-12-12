@@ -49,6 +49,7 @@ const NO_CAPS: SourceCaps = {
   random: false,
   promote: false,
   hotTags: false,
+  account: false,
 };
 
 /**

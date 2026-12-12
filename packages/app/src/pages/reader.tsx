@@ -27,7 +27,7 @@ import type { ComicSummary, ReadPayload } from '@yohaku/site';
 import type { SourcedChapter } from '@yohaku/source';
 import type { Source } from '@yohaku/source';
 import { needsDescramble, pageKeyFromPath, segmentCount } from '@yohaku/site';
-import { api, useApp } from '../lib/store';
+import { useApp } from '../lib/store';
 import {
   progressKey as pageKeyOf,
   readPageProgress,
@@ -59,6 +59,7 @@ import {
 } from '../lib/offline';
 import { ratioFor, rememberRatio } from '../lib/pageGeometry';
 import { preconnectImages } from '../lib/preconnect';
+import { imageStallMs, noteImageLoaded } from '../lib/imageTiming';
 import { getPrefs, setPref, usePrefs, ZOOM_MAX } from '../lib/prefs';
 import { useKeepAwake } from '../lib/keepAwake';
 import { readCache, writeCache } from '../lib/staleCache';
@@ -103,8 +104,8 @@ async function warmChapter(origin: Source, id: string): Promise<void> {
 
     const pages = payload.images ?? [];
     await Promise.all(
-      pages.slice(0, WARM_IMAGE_COUNT).map((page, index) => {
-        const url = pageSources(page.image, index)[0];
+      pages.slice(0, WARM_IMAGE_COUNT).map((page) => {
+        const url = pageSources(page.image)[0];
         if (!url) return Promise.resolve();
         /* A plain Image() writes into the same HTTP cache the reader reads
            from, so the first page renders from disk when it is opened. */
@@ -494,16 +495,6 @@ export function ReaderPage({ id, src }: { id: string; src?: string }) {
   /* The screen timeout is 30 s by default, which is shorter than one page. */
   useKeepAwake();
 
-  /*
-   * Warm the image connections while the payload is still on its way.
-   *
-   * The payload request goes to the API host, so this costs it nothing, and by
-   * the time the first page asks for bytes its handshake is already done —
-   * which is 1.8 s of the first page's time on a cold start.
-   */
-  useEffect(() => {
-    preconnectImages();
-  }, []);
 
   /*
    * Downloaded chapters never touch the network: the payload is rebuilt from
@@ -550,6 +541,20 @@ export function ReaderPage({ id, src }: { id: string; src?: string }) {
    * through `heroDone`, and `HERO_GATE_MS` is the escape hatch for a hero
    * that never arrives.
    */
+  /*
+   * The moment the payload names its hosts, open connections to them.
+   *
+   * This used to fire on mount against a client that knew the CDN by name; the
+   * source knows instead, and the payload is where it says. The first page is
+   * still gated on its own bytes, so the handshake lands while the reader is
+   * looking at the page it just asked for.
+   */
+  useEffect(() => {
+    const pages = read.data?.payload.images;
+    if (!pages || pages.length === 0) return;
+    preconnectImages(pages.slice(0, 4).map((page) => page.image));
+  }, [read.data]);
+
   const [firstScreen, setFirstScreen] = useState(false);
   const heroDone = useCallback(() => setFirstScreen(true), []);
   useEffect(() => {
@@ -2067,15 +2072,12 @@ const PageView = memo(function PageView({
   const [attempt, setAttempt] = useState(0);
 
   /*
-   * One page can live on several mirror hosts, and the WebView sometimes resets
-   * the TLS handshake for a single host name. Walking the list is what keeps a
-   * page from failing outright.
-   *
-   * `index` also spreads consecutive pages over different mirrors: one
-   * connection to this CDN is capped around 60-90 KB/s, so a chapter whose
-   * pages all start on the same host loads them strictly one at a time.
+   * The candidate list is one entry now: the source hands out the address it
+   * means. The walker stays because a failed candidate still has to end in the
+   * placeholder rather than a retry loop — and because a source that ever wants
+   * to offer a second host can do it by returning two URLs.
    */
-  const sources = useMemo(() => pageSources(path, index), [path, index, attempt]);
+  const sources = useMemo(() => pageSources(path), [path, attempt]);
   const [sourceIndex, setSourceIndex] = useState(0);
 
   const scrambled = useMemo(
@@ -2297,17 +2299,14 @@ const PageView = memo(function PageView({
      * Pages near the viewport keep the tight deadline, since a person is
      * waiting on them; the rest of the window gets several times as long.
      */
-    const limit =
-      api.imageStallMs(sources[candidate]) * (nearView ? 1 : PRELOAD_STALL_FACTOR);
+    const limit = imageStallMs(sources[candidate]) * (nearView ? 1 : PRELOAD_STALL_FACTOR);
     const timer = window.setTimeout(() => {
       const current = sources[candidate];
       const spare = sources[candidate + hedgeOffset.current];
       const budget = hedgeBudget.current;
 
       if (spare && isOnScreen(holderRef.current, scrollRoot.current) && budget.tokens >= HEDGE_TOKEN_COST) {
-        /* The first line missed its window; it may still arrive, and if it
-           does `noteImageHost` buys the demerit back. */
-        if (current) api.noteImageSlow(current);
+        /* The first line missed its window; it may still arrive. */
         budget.tokens -= HEDGE_TOKEN_COST;
         hedgeStartedAt.current = performance.now();
         setHedge({ src: spare, offset: hedgeOffset.current });
@@ -2315,7 +2314,6 @@ const PageView = memo(function PageView({
       }
 
       if (current && sources[candidate + 1]) {
-        api.noteImageSlow(current);
         setSourceIndex(candidate + 1);
       } else {
         setFailed(true);
@@ -2336,10 +2334,8 @@ const PageView = memo(function PageView({
   useEffect(() => {
     if (!hedge || dims || failed) return;
     const raced = hedge;
-    const limit = api.imageStallMs(raced.src);
+    const limit = imageStallMs(raced.src);
     const timer = window.setTimeout(() => {
-      api.noteImageHedge(raced.src, 'lost');
-      api.noteImageSlow(raced.src);
       hedgeOffset.current = raced.offset + 1;
       setHedge(null);
       const next = sourceIndex + raced.offset + 1;
@@ -2541,21 +2537,15 @@ const PageView = memo(function PageView({
                 /* Teach the album's geometry model before re-rendering. */
                 rememberRatio(albumId, pageKey, img.naturalWidth, img.naturalHeight);
                 setDims({ w: img.naturalWidth, h: img.naturalHeight });
-                /* Pages are the bulk of the traffic: whichever host answered
-                   here is the one every later page should try first, and how
-                   long it took decides whether it stays in the rotation. */
-                api.noteImageHost(
-                  src,
-                  performance.now() - startedAt.current,
-                  onScreenAtStart.current ? 'page' : 'other',
-                );
+                /* How long this page took is what the next page's stall
+                   budget is derived from. */
+                noteImageLoaded(src, performance.now() - startedAt.current);
                 hedgeBudget.current.tokens = Math.min(
                   HEDGE_TOKENS_MAX,
                   hedgeBudget.current.tokens + HEDGE_TOKEN_PER_PAGE,
                 );
               }}
               onError={() => {
-                api.noteImageFail(src);
                 if (settledRef.current) return;
                 /* A spare line is already running for this page. It owns the
                    next move: its own deadline walks past this pair, and it may
@@ -2612,26 +2602,19 @@ const PageView = memo(function PageView({
               }
               onLoad={(e) => {
                 if (eager) onHeroReady();
-                if (settledRef.current) {
-                  /* The first line won while this one was still decoding.
-                     It delivered, so this is a ranking hint, not an error. */
-                  api.noteImageHedge(hedge.src, 'lost');
-                  return;
-                }
+                if (settledRef.current) return;
                 const img = e.currentTarget;
                 settledRef.current = true;
                 setWinner('hedge');
                 rememberRatio(albumId, pageKey, img.naturalWidth, img.naturalHeight);
                 setDims({ w: img.naturalWidth, h: img.naturalHeight });
-                api.noteImageHedge(hedge.src, 'won');
-                api.noteImageHost(hedge.src, performance.now() - hedgeStartedAt.current, 'page');
+                noteImageLoaded(hedge.src, performance.now() - hedgeStartedAt.current);
                 hedgeBudget.current.tokens = Math.min(
                   HEDGE_TOKENS_MAX,
                   hedgeBudget.current.tokens + HEDGE_TOKEN_PER_PAGE,
                 );
               }}
               onError={() => {
-                api.noteImageFail(hedge.src);
                 if (settledRef.current) return;
                 /* The spare line is dead, the first one is still running: the
                    race is over, the page is not. Step past this candidate so a
