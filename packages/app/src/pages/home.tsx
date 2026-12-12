@@ -75,7 +75,7 @@ export function HomePage() {
           <span className="brand__mark" aria-hidden="true">
             <Icon name="bolt" size={14} />
           </span>
-          <span className="brand__name">Comic</span>
+          <span className="brand__name">Yohaku</span>
         </div>
         {owner.caps.search ? (
           <button className="iconbtn" onClick={() => navigate({ name: 'search' })} aria-label="搜索">

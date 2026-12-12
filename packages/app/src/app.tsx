@@ -270,7 +270,7 @@ function NoSourcePage() {
   return (
     <>
       <div className="topbar">
-        <div className="topbar__title">Comic</div>
+        <div className="topbar__title">Yohaku</div>
       </div>
       <StateView
         icon="library"
@@ -354,7 +354,7 @@ function BottomNav({
         <span className="brand__mark">
           <Icon name="bolt" size={16} />
         </span>
-        <span className="brand__name">Comic</span>
+        <span className="brand__name">Yohaku</span>
       </div>
       {tabs.map((tab) => (
         <button
