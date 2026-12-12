@@ -35,11 +35,19 @@ if (profile.includes('example.invalid')) {
 }
 
 /* Hosts, plus the salts: a request signature compiled into the app is just as
-   much a leak as the endpoint it signs for. */
+   much a leak as the endpoint it signs for.
+   Hosts come in three shapes in the profile — inside a bootstrap URL, as a
+   bare line host, and as a `*.domain` allow-list entry — so all three are
+   collected. Missing one is how a template keeps a real domain for months. */
 const needles = [
-  ...[...profile.matchAll(/https:\/\/([^/'"\s]+)/g)].map((m) => m[1]),
+  ...[...profile.matchAll(/https?:\/\/([^/'"\s]+)/g)].map((m) => m[1]),
+  ...[...profile.matchAll(/'([a-z0-9*][a-z0-9*.-]*\.[a-z]{2,})'/gi)].map((m) =>
+    m[1].replace(/^\*\./, ''),
+  ),
   ...[...profile.matchAll(/(?:Salt|Salts)\s*[:=]\s*\[?\s*'([^']+)'/g)].map((m) => m[1]),
-].filter((value) => value.length >= 6);
+]
+  .filter((value) => value.length >= 6)
+  .filter((value, index, all) => all.indexOf(value) === index);
 
 if (needles.length === 0) {
   console.error('[bundle] src/site.ts declares no hosts or salts — it is the stub copied from site.example.ts');
@@ -61,13 +69,41 @@ if (files.length === 0) {
   process.exit(1);
 }
 
-const found = needles.filter((needle) => files.some((text) => text.includes(needle)));
-if (found.length > 0) {
-  console.error(
-    `[bundle] the web bundle still carries the site: ${found.length}/${needles.length} identifiers found.`,
-  );
-  console.error('[bundle] it belongs in sources/site (the .ysrc), not in the app.');
-  process.exit(1);
+/* The committed templates are the other half of the promise. The bundle check
+   says "the app forgot the site"; this one says "and the repository does not
+   remember it either". A template is supposed to hold placeholders, so a real
+   host there is the same failure as a host in dist. */
+const templates = [
+  join(here, '..', '..', '..', 'sources', 'site', 'main.js.in'),
+  join(here, '..', '..', '..', 'sources', 'site', 'manifest.json.in'),
+];
+
+function scan(label, texts) {
+  const hits = needles.filter((needle) => texts.some((text) => text.includes(needle)));
+  if (hits.length > 0) {
+    console.error(
+      `[bundle] ${label} still carries the site: ${hits.length}/${needles.length} identifiers found.`,
+    );
+    return false;
+  }
+  console.log(`[bundle] ${label} carries none of the site's ${needles.length} identifiers`);
+  return true;
 }
 
-console.log(`[bundle] web bundle carries none of the site's ${needles.length} identifiers`);
+let ok = scan('the web bundle', files);
+
+const templateTexts = [];
+for (const path of templates) {
+  try {
+    templateTexts.push(readFileSync(path, 'utf8'));
+  } catch {
+    console.error(`[bundle] cannot read ${path}`);
+    ok = false;
+  }
+}
+if (templateTexts.length > 0 && !scan('the committed templates', templateTexts)) ok = false;
+
+if (!ok) {
+  console.error('[bundle] the site belongs in the built .ysrc, nowhere else in the tree.');
+  process.exit(1);
+}

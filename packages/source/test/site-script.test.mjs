@@ -9,7 +9,7 @@ import { createCipheriv, createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ScriptSource, parseManifest } from '../dist/index.js';
-import { renderSiteSource } from '../../../scripts/lib/render-site-source.mjs';
+import { renderSiteManifest, renderSiteSource } from '../../../scripts/lib/render-site-source.mjs';
 
 const REPO = resolve(import.meta.dirname, '../../..');
 
@@ -19,13 +19,23 @@ const TOKEN_SALT = 'test-token-salt';
 const CONTENT_SALT = 'test-content-salt';
 const BOOTSTRAP_SALT = 'test-bootstrap-salt';
 
-const CODE = renderSiteSource(readFileSync(join(REPO, 'sources/site/main.js.in'), 'utf8'), {
+const PROFILE = {
   tokenSalt: TOKEN_SALT,
   contentSalts: [CONTENT_SALT],
   bootstrapSalt: BOOTSTRAP_SALT,
-});
+  bootstrapUrls: ['https://bootstrap.test.invalid/newsvr.txt'],
+  lineHosts: ['line.test.invalid'],
+  imageMirrors: ['img.test.invalid'],
+  clientVersion: '9.9.9',
+};
+
+const CODE = renderSiteSource(readFileSync(join(REPO, 'sources/site/main.js.in'), 'utf8'), PROFILE);
 const MANIFEST = parseManifest(
-  JSON.parse(readFileSync(join(REPO, 'sources/site/manifest.json'), 'utf8')),
+  JSON.parse(
+    renderSiteManifest(readFileSync(join(REPO, 'sources/site/manifest.json.in'), 'utf8'), {
+      manifestHosts: ['*.test.invalid'],
+    }),
+  ),
 );
 
 const md5 = (value) => createHash('md5').update(value).digest('hex');
@@ -76,9 +86,9 @@ const host = {
     if (url.includes('newsvr')) {
       const body = encrypt(
         JSON.stringify({
-          Server: ['www.example.invalid'],
-          jm3_Server: [['www.example.invalid', '线路1']],
-          img_host: 'https://cdn-msp.example.invalid',
+          Server: ['line.test.invalid'],
+          jm3_Server: [['line.test.invalid', '线路1']],
+          img_host: 'https://img.test.invalid',
         }),
         md5(BOOTSTRAP_SALT),
       );
@@ -156,7 +166,11 @@ check('请求带页码和语言', /page=1/.test(latestRequest.url) && /lang=TW/.
 
 const time = String(latestRequest.headers.Tokenparam).split(',')[0];
 check('Token 是时间戳加盐的 md5', latestRequest.headers.Token, md5(time + TOKEN_SALT));
-check('Tokenparam 带客户端版本', latestRequest.headers.Tokenparam.endsWith(',2.1.12'), true);
+check(
+  'Tokenparam 带客户端版本',
+  latestRequest.headers.Tokenparam.endsWith(',' + PROFILE.clientVersion),
+  true,
+);
 
 const search = await source.search('days', { index: 1 });
 check('搜索总数透传', search.total, 41);
@@ -171,7 +185,7 @@ check('章节名', chapters[1].name, '第 2 话');
 
 const pages = await source.pages('1033833');
 check('页数', pages.payload.images.length, 2);
-check('图片地址补成绝对', pages.payload.images[0].image, 'https://cdn-msp.example.invalid/media/photos/1033833/00001.jpg');
+check('图片地址补成绝对', pages.payload.images[0].image, 'https://img.test.invalid/media/photos/1033833/00001.jpg');
 check('解扰阈值透传', pages.payload.scramble_id, '220980');
 
 /* `cover` is synchronous in the contract but the script sits behind a VM
@@ -182,7 +196,7 @@ const coverItem = { id: 'cover1', image: '/media/x.jpg' };
 check('第一次问封面是空（还没过 VM）', source.cover(coverItem), []);
 await new Promise((resolve) => setTimeout(resolve, 300));
 check('封面地址补全', source.cover(coverItem), [
-  'https://cdn-msp.example.invalid/media/x.jpg',
+  'https://img.test.invalid/media/x.jpg',
 ]);
 check('没有封面地址时不瞎猜', source.cover({ id: '1033833', image: '' }), []);
 

@@ -23,12 +23,14 @@ node scripts/pack-source.mjs examples/demo out/demo.ysrc
 
 ## 带秘密的源
 
-有的站点要求每个请求带签名、响应还要解密，密钥不能进仓库。这种源用「模板 + 打包时注入」：
-提交 `main.js.in`，把密钥写成占位符，运行时生成的 `main.js` 才进包。
+有的站点要求每个请求带签名、响应还要解密，而且连它连哪个主机都不想公开。这种源用
+「模板 + 打包时注入」：提交 `main.js.in`（以及需要白名单时的 `manifest.json.in`），把密钥和
+主机写成占位符，运行时生成的 `main.js` / `manifest.json` 才进包。
 
 仓库里的站点源就是照这个做的（`sources/site/`）：`scripts/lib/render-site-source.mjs` 负责替换，
-`scripts/build-site-source.mjs` 拿本机的部署档案填进去，`npm run pack:site` 串起两步。生成的
-`main.js` 记得写进 `.gitignore`——它是整个仓库里唯一含密钥的文件。
+`scripts/build-site-source.mjs` 拿本机的部署档案 `site.ts` 填进去，`npm run pack:site` 串起两步。
+两个生成物都要进 `.gitignore`——它们是仓库里唯一含密钥和真实主机的文件，`check-bundle.mjs`
+会反过来扫描 `.in` 模板，模板里出现真实主机就让构建失败。
 
 ## manifest.json
 

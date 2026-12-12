@@ -56,7 +56,8 @@ packages/app/public/__offline_check.html
 # Packed source packages produced by scripts/pack-source.mjs
 out/
 
-# The site source with its salts baked in — built from `main.js.in` by
-# scripts/build-site-source.mjs, never committed. The template is what is
-# publishable; this file is the secret.
+# The site source with its salts and hosts baked in — both built from the
+# `.in` templates by scripts/build-site-source.mjs, never committed. The
+# templates are what is publishable; these two files are the secret.
 sources/site/main.js
+sources/site/manifest.json

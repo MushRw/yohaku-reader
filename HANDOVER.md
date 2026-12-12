@@ -22,9 +22,10 @@ Yohaku（余白）是一个自带离线能力的漫画阅读器。它**不绑定
 
 三条贯穿全仓库的约束：
 
-1. **仓库里不能有站点身份**（主机、盐、客户端版本）。盐和客户端版本只在本地 `site.ts`
-   及其渲染出的 `sources/site/main.js` 里，两者都 gitignored，CI 从 `SITE_PROFILE_B64` 注入。
-   ⚠️ 唯一例外是 `sources/site/manifest.json` 的主机白名单，见第 8 节第 1 条。
+1. **仓库里不能有站点身份**（主机、盐、客户端版本）。它们全在本地 `site.ts`，由
+   `scripts/build-site-source.mjs` 渲染进 `sources/site/main.js` 与 `manifest.json`——这两个产物
+   gitignored，CI 从 `SITE_PROFILE_B64` 注入档案后再渲染。提交的只有 `.in` 模板，
+   里面只有占位符，没有例外。
 2. **id 只在源内唯一**。存储键、路由、封面、离线库、追更都必须带源，漏一处就是静默串号。
 3. **能力由 `caps` 声明**，UI 只能看 `caps` 决定入口，不能靠“调用一下试试”。
 
@@ -39,7 +40,7 @@ packages/
   app/            @yohaku/app     React SPA（Vite），存储/离线/路由/UI 全在这里
   desktop-tauri/  Tauri 2 壳：loopback HTTP 桥、本地文件夹扫描、窗口
   desktop/        旧 Electron 壳，手动 workflow 才用，保留作后备
-sources/site/     站点图源的模板 main.js.in + manifest.json（盐不在里面，主机白名单见第 8 节）
+sources/site/     站点图源模板 main.js.in + manifest.json.in（只有占位符，主机与盐在本机 site.ts）
 examples/demo/    可以导入的最小脚本源
 scripts/          打包、注入、版本同步、端到端检查
 .github/workflows/ android / linux / windows-tauri（+ 手动的 windows Electron）
@@ -109,19 +110,24 @@ scripts/          打包、注入、版本同步、端到端检查
 站点需要签名 + 响应用盐解密。盐不能进仓库，于是：
 
 ```
-sources/site/main.js.in     提交的模板：协议、占位符，无秘密
+sources/site/main.js.in         提交的模板：协议、占位符，无秘密
+sources/site/manifest.json.in   提交的模板：capability、占位符 __HOSTS__
         │  scripts/build-site-source.mjs（读本机 site.ts）
         ▼
-sources/site/main.js        gitignored，带真实主机/盐
+sources/site/main.js            gitignored，带真实主机/盐/客户端版本
+sources/site/manifest.json      gitignored，带真实主机白名单
         │  scripts/pack-source.mjs
         ▼
-out/yohaku-site.ysrc        用户在图源设置里导入
+out/yohaku-site.ysrc            用户在图源设置里导入
 ```
 
 - `packages/site-api/src/site.ts` 由 `npm install` 从 `site.example.ts` 复制而来，**永不提交**。
 - `npm run site:check` 在占位档案上非零退出。
-- `packages/site-api/scripts/check-bundle.mjs` 是**反向断言**：站点主机/盐出现在 web bundle 里
-  就是失败。CI 每个平台都跑。
+- `packages/site-api/scripts/check-bundle.mjs` 是**反向断言**：站点主机/盐出现在 web bundle、
+  或出现在两个 `.in` 模板里，都是失败（从 `site.ts` 里现取 26 个标识符，日志只报数量）。
+  CI 每个平台都跑。
+- 档案新增字段时，`SITE_PROFILE_B64` 也要重做：它是整份 `site.ts` 的 base64，不跟着代码走。
+  `build-site-source.mjs` 会点名缺哪个字段，而不是让 `JSON.stringify` 在 CI 里炸。
 - 热搜接口是匿名的：`request('hot_tags', { anonymous: true })`。带过期会话会被 401。
 
 ---
@@ -315,24 +321,18 @@ node scripts/checks/run.mjs --files=follows,download
 
 按优先级：
 
-1. **`sources/site/manifest.json` 仍提交着真实主机名**。`main.js.in` 只把三个盐做成占位符，
-   但 manifest 的 `hosts` 白名单是写死的（十几条：上游对象存储、图片 CDN、API 代理），
-   与第 0 节第 1 条冲突；`check-bundle.mjs` 只扫 web bundle，覆盖不到源包。
-   建议把 `hosts` 收进 `SiteProfile`，`manifest.json` 改成 `.in` 模板在打包时渲染。
-   代价：本机 `site.ts`、`SITE_PROFILE_B64` 和 Windows workflow 的 pack 步骤要一起改，
-   改完必须跑一次 Windows 打包验证 `.ysrc` 里确实是真实白名单。
-2. **Android 上没有可用的默认源**。本地文件夹源只在桌面壳实现（`local-library.ts` 顶部注释），
+1. **Android 上没有可用的默认源**。本地文件夹源只在桌面壳实现（`local-library.ts` 顶部注释），
    Android 新装且没导入 `.ysrc`/OPDS 时首页是空的。产品上需要 SAF/媒体库，或者首装引导。
-3. **发布物不一致**：Windows 的 release 目录带 `yohaku-site.ysrc`，Android/Linux 不带。
+2. **发布物不一致**：Windows 的 release 目录带 `yohaku-site.ysrc`，Android/Linux 不带。
    用户要在手机上导入站点源，得自己从别处拿到 `.ysrc`。
-4. **`UI-TODO.md` 是旧架构的评审**（2026-11-15，站点/账号还在应用层时写的）。
+3. **`UI-TODO.md` 是旧架构的评审**（2026-11-15，站点/账号还在应用层时写的）。
    两批“已完成”仍然有参考价值，但涉及账号/站点的条目要按“源能力”重读。
-5. **iOS 未接 CI**：`packages/app/package.json` 有 `ios:*` 脚本，没有 workflow，没验证。
-6. **真机回归缺失**：安卓返回键、后台恢复、Tauri 桥的日志路径，都只在无头 Edge 里验证过。
+4. **iOS 未接 CI**：`packages/app/package.json` 有 `ios:*` 脚本，没有 workflow，没验证。
+5. **真机回归缺失**：安卓返回键、后台恢复、Tauri 桥的日志路径，都只在无头 Edge 里验证过。
    上手后建议先在三台真机上走一遍“导入源 → 阅读 → 下载 → 断网”。
-7. **Electron 壳**只保留手动 workflow；如果确定不再需要，可以删掉 `packages/desktop` 和
+6. **Electron 壳**只保留手动 workflow；如果确定不再需要，可以删掉 `packages/desktop` 和
    `windows.yml`，减少一个要同步的壳。
-8. **本地源还不读压缩包**：Rust 的 `yohaku_local_scan` 只列图片目录，`ARCHIVE_EXTS` 与
+7. **本地源还不读压缩包**：Rust 的 `yohaku_local_scan` 只列图片目录，`ARCHIVE_EXTS` 与
    `is_archive()` 仍是 `dead_code`。README 已按现状改写（2026-12-12），要支持 CBZ 得先把它接上。
 
 ---
@@ -358,7 +358,7 @@ node scripts/checks/run.mjs --files=follows,download
 | `README.md` | 准 | 用户视角 |
 | `SOURCE-FORMAT.md` | 准 | `.ysrc` 的公开格式，写新图源先看它 |
 | `examples/demo` | 准 | 最小脚本源，可直接打包导入 |
-| `UI-TODO.md` | 部分过期 | 11-15 的 UI 评审；按第 8 节第 4 条读 |
+| `UI-TODO.md` | 部分过期 | 11-15 的 UI 评审；按第 8 节第 3 条读 |
 | `.workbuddy/memory/` | 本机 | agent 的长期笔记，**gitignored**，clone 后没有 |
 | `HANDOVER.md` | 本文件 | 改架构时顺手更新第 4、8 节 |
 

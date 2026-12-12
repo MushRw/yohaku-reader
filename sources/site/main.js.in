@@ -26,21 +26,12 @@
 const TOKEN_SALT = __TOKEN_SALT__;
 const CONTENT_SALTS = __CONTENT_SALTS__;
 const BOOTSTRAP_SALT = __BOOTSTRAP_SALT__;
-const BOOTSTRAP_URLS = [
-  'https://example.com/',
-  'https://bucket-b.example.invalid/newsvr-2025.txt',
-];
+const BOOTSTRAP_URLS = __BOOTSTRAP_URLS__;
 /** 线路表拉不到时用它兜底：这几个域名长期存在。 */
-const FALLBACK_LINES = ['www.example.invalid', 'www.example.invalid', 'www.example.invalid'];
+const FALLBACK_LINES = __FALLBACK_LINES__;
 /** 图片镜像：同一棵树，多个域名。一个连接被限速时，多开几条才有带宽。 */
-const FALLBACK_IMAGES = [
-  'https://cdn-msp.example.invalid',
-  'https://cdn-msp2.example.invalid',
-  'https://cdn-msp3.example.invalid',
-  'https://cdn-msp3.example.invalid',
-  'https://cdn-msp2.example.invalid',
-];
-const CLIENT_VERSION = '2.1.12';
+const FALLBACK_IMAGES = __FALLBACK_IMAGES__;
+const CLIENT_VERSION = __CLIENT_VERSION__;
 const LANG = 'TW';
 
 const state = { lines: null, index: 0, imageHost: '', ready: null };
