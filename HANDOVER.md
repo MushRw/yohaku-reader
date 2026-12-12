@@ -303,10 +303,18 @@ node scripts/checks/run.mjs --files=follows,download
 |---|---|---|
 | `android.yml` | push main / 手动 | `Yohaku-android.apk`（签名并校验证书指纹） |
 | `linux.yml` | push main（路径过滤）/ 手动 | `.deb` + `.AppImage` + tar.gz |
-| `windows-tauri.yml` | push main（路径过滤）/ 手动 | NSIS 安装包 + 便携 exe + `yohaku-site.ysrc` |
+| `windows-tauri.yml` | push main（路径过滤）/ 手动 | NSIS 安装包 + 便携 exe |
+| `site-source.yml` | push main（只看打包输入）/ 手动 | `yohaku-site.ysrc` |
 | `windows.yml` | 手动 | 旧 Electron 安装包（后备） |
 
 - 全部发布到同一个 prerelease `builds`，每次 `--clobber` 覆盖，不累积。
+- **`.ysrc` 与平台无关，所以它有自己的 workflow**。以前塞在 Windows job 里，它的新鲜度就绑在
+  那条流水线的路径过滤上：改模板的提交只要没命中 Windows 的 paths，release 里的文件就停在上一版，
+  没有任何东西会报错。现在 `site-source.yml` 只看打包输入（两个模板、三个打包脚本、`site-profile.ts`），
+  跑一次约 30 秒，并且不装依赖——`npm ci` 的 postinstall 会写出占位的 `site.ts`，正是下一步要替换的文件。
+- **模板行尾固定为 LF**（`.gitattributes`）。`core.autocrlf` 在 Windows 是开的、在 runner 上是关的，
+  同一提交会产出 CRLF 与 LF 两份 `.ysrc`，digest 永远对不上；固定之后本地 `npm run pack:site` 的 sha256
+  与 release 资产逐字节相同，`gh release view` 的 digest 可以直接用来验收发布步骤。
 - Secrets：`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`SITE_PROFILE_B64`。
   缺任何一个，写档案/签名步骤会直接失败。
 - Android 证书指纹钉在 `android.yml`：`338da470…125d98`。换 keystore 必须同一个提交改这里，
@@ -323,16 +331,14 @@ node scripts/checks/run.mjs --files=follows,download
 
 1. **Android 上没有可用的默认源**。本地文件夹源只在桌面壳实现（`local-library.ts` 顶部注释），
    Android 新装且没导入 `.ysrc`/OPDS 时首页是空的。产品上需要 SAF/媒体库，或者首装引导。
-2. **发布物不一致**：Windows 的 release 目录带 `yohaku-site.ysrc`，Android/Linux 不带。
-   用户要在手机上导入站点源，得自己从别处拿到 `.ysrc`。
-3. **`UI-TODO.md` 是旧架构的评审**（2026-11-15，站点/账号还在应用层时写的）。
+2. **`UI-TODO.md` 是旧架构的评审**（2026-11-15，站点/账号还在应用层时写的）。
    两批“已完成”仍然有参考价值，但涉及账号/站点的条目要按“源能力”重读。
-4. **iOS 未接 CI**：`packages/app/package.json` 有 `ios:*` 脚本，没有 workflow，没验证。
-5. **真机回归缺失**：安卓返回键、后台恢复、Tauri 桥的日志路径，都只在无头 Edge 里验证过。
+3. **iOS 未接 CI**：`packages/app/package.json` 有 `ios:*` 脚本，没有 workflow，没验证。
+4. **真机回归缺失**：安卓返回键、后台恢复、Tauri 桥的日志路径，都只在无头 Edge 里验证过。
    上手后建议先在三台真机上走一遍“导入源 → 阅读 → 下载 → 断网”。
-6. **Electron 壳**只保留手动 workflow；如果确定不再需要，可以删掉 `packages/desktop` 和
+5. **Electron 壳**只保留手动 workflow；如果确定不再需要，可以删掉 `packages/desktop` 和
    `windows.yml`，减少一个要同步的壳。
-7. **本地源还不读压缩包**：Rust 的 `yohaku_local_scan` 只列图片目录，`ARCHIVE_EXTS` 与
+6. **本地源还不读压缩包**：Rust 的 `yohaku_local_scan` 只列图片目录，`ARCHIVE_EXTS` 与
    `is_archive()` 仍是 `dead_code`。README 已按现状改写（2026-12-12），要支持 CBZ 得先把它接上。
 
 ---
@@ -358,7 +364,7 @@ node scripts/checks/run.mjs --files=follows,download
 | `README.md` | 准 | 用户视角 |
 | `SOURCE-FORMAT.md` | 准 | `.ysrc` 的公开格式，写新图源先看它 |
 | `examples/demo` | 准 | 最小脚本源，可直接打包导入 |
-| `UI-TODO.md` | 部分过期 | 11-15 的 UI 评审；按第 8 节第 3 条读 |
+| `UI-TODO.md` | 部分过期 | 11-15 的 UI 评审；按第 8 节第 2 条读 |
 | `.workbuddy/memory/` | 本机 | agent 的长期笔记，**gitignored**，clone 后没有 |
 | `HANDOVER.md` | 本文件 | 改架构时顺手更新第 4、8 节 |
 
