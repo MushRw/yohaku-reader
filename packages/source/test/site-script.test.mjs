@@ -114,6 +114,13 @@ const host = {
       return reply({ jwttoken: 'jwt-abc', s: 'avs-1', nickname: '小明', uid: 42 });
     }
     if (path === '/logout') return reply({});
+    if (path === '/hot_tags') {
+      /* 匿名接口：服务器对带过期会话的请求会直接 401。 */
+      if (headers.Authorization || headers.Cookie) {
+        return { status: 401, headers: {}, body: JSON.stringify({ errorMsg: '登录已过期' }) };
+      }
+      return reply(['标签A', '标签B']);
+    }
     if (path === '/favorite') {
       /* 收藏是登录态接口：两个头缺一不可。 */
       if (headers.Authorization !== 'Bearer jwt-abc' || headers.Cookie !== 'AVS=avs-1') {
@@ -204,6 +211,13 @@ check('账号名之后可读回', (await source.account())?.name, '小明');
 const loginCall = requests.find((r) => r.url.endsWith('/login') && r.form?.password === 'secret');
 check('登录用表单字段', loginCall.form, { username: 'reader', password: 'secret' });
 check('登录不带旧凭证', !loginCall.headers.Authorization && !loginCall.headers.Cookie, true);
+
+/* 热搜是装饰性的一行，但它是匿名接口：带着会话去问会被 401 拦下来，而搜索页
+   并不需要登录才能显示它。这条断言就是防止哪天顺手把 readSession() 加回去。 */
+const tags = await source.hotTags();
+check('热搜词', tags, ['标签A', '标签B']);
+const tagCall = [...requests].reverse().find((r) => r.url.includes('/hot_tags'));
+check('热搜不带登录态', !tagCall.headers.Authorization && !tagCall.headers.Cookie, true);
 
 const favourites = await source.favorites({ index: 1 });
 check('收藏列表', favourites.items.map((i) => i.id), ['1033833']);

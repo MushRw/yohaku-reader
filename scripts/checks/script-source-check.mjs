@@ -143,6 +143,67 @@ writeFileSync(
   ]),
 );
 
+/* A source that can search but never declared trending tags: the search page
+   used to ask for them anyway, and a script source answers that with "not
+   supported" — which took the whole page down instead of hiding one row. */
+const SEARCHY_JS = `
+({
+  async latest() {
+    return { items: [{ id: '1', name: '沙箱里的书', total_photos: 2 }], next: undefined };
+  },
+  async search(query, req) {
+    return { items: [{ id: '1', name: '沙箱里的书', total_photos: 2 }], next: undefined };
+  },
+});
+`;
+const SEARCHY_PATH = join(OUT, 'searchy.ysrc');
+writeFileSync(
+  SEARCHY_PATH,
+  makeZip([
+    {
+      name: 'manifest.json',
+      data: JSON.stringify({
+        ...MANIFEST,
+        id: 'searchy',
+        name: '会搜索的源',
+        caps: { latest: true, search: true },
+      }),
+    },
+    { name: 'main.js', data: SEARCHY_JS },
+  ]),
+);
+
+/* 同一个页面，换成声明了 hotTags 的源：标签跟着源走，不能沿用上一个源的缓存。 */
+const TAGGER_JS = `
+({
+  async latest() {
+    return { items: [], next: undefined };
+  },
+  async search(query, req) {
+    return { items: [], next: undefined };
+  },
+  async hotTags() {
+    return ['甲', '乙'];
+  },
+});
+`;
+const TAGGER_PATH = join(OUT, 'tagger.ysrc');
+writeFileSync(
+  TAGGER_PATH,
+  makeZip([
+    {
+      name: 'manifest.json',
+      data: JSON.stringify({
+        ...MANIFEST,
+        id: 'tagger',
+        name: '带标签的源',
+        caps: { latest: true, search: true, hotTags: true },
+      }),
+    },
+    { name: 'main.js', data: TAGGER_JS },
+  ]),
+);
+
 /* ---------------------------------------------------------------- data */
 
 const ALBUM = {
@@ -398,6 +459,57 @@ check('失败在界面上有交代', Boolean(failureText), `text=${String(failur
 const outside = requested.filter((url) => url.includes('example.com'));
 check('没有真的发出外部请求', outside.length === 0, `example.com 请求数=${outside.length}`);
 await shot('05-blocked');
+
+/* --- 搜索页：没有热搜的源不该把整页带走 --------------------------- */
+/* 这两个包只在搜索页用得上：一个能搜索但没声明 hotTags，一个声明了。
+   2026-12-12 的崩溃就是前者——页面照样去问，脚本回「不支持」，整页变错误。 */
+async function importPackage(path, label) {
+  await ev(`location.hash = '#/settings'`);
+  await until(`document.body.textContent.includes('图源')`, 12000);
+  await ev(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes('导入文件')).click()`);
+  await sleep(200);
+  const picked = await pickFile(path);
+  if (picked !== 'ok') return picked;
+  await until(`document.body.textContent.includes('${label}')`, 12000);
+  return 'ok';
+}
+
+async function switchTo(id, label) {
+  await ev(`location.hash = '#/settings'`);
+  await until(`document.body.textContent.includes('${label}')`, 12000);
+  await ev(`
+    (() => {
+      const row = [...document.querySelectorAll('.row')].find((r) => r.textContent.includes('${label}'));
+      const btn = [...row.querySelectorAll('button')].find((b) => b.textContent.includes('切换'));
+      btn.click();
+    })()
+  `);
+  return until(`localStorage.getItem('yohaku.activeSource') === '${id}'`, 8000);
+}
+
+check('导入「会搜索的源」', (await importPackage(SEARCHY_PATH, '会搜索的源')) === 'ok', '');
+check('导入「带标签的源」', (await importPackage(TAGGER_PATH, '带标签的源')) === 'ok', '');
+
+await switchTo('searchy', '会搜索的源');
+await ev(`location.hash = '#/search'`);
+await until(`!!document.querySelector('.chips')`, 15000);
+await sleep(800);
+const searchyText = await ev(`(document.body.textContent || '').replace(/\\s+/g, ' ').slice(0, 80)`);
+check('没有热搜的源也能打开搜索页', !/页面渲染出错|not supported/i.test(searchyText), `text=${searchyText}`);
+check(
+  '热搜那一行留空而不是报错',
+  (await ev(`document.querySelectorAll('.chips .chip').length`)) === 0 &&
+    (await ev(`document.querySelectorAll('.chips .skeleton').length`)) === 0,
+  `chips=${await ev(`document.querySelectorAll('.chips .chip').length`)}`,
+);
+await shot('06-search-without-tags');
+
+await switchTo('tagger', '带标签的源');
+await ev(`location.hash = '#/search'`);
+const tagChips = await until(`document.querySelectorAll('.chips .chip').length === 2`, 15000);
+const tagText = await ev(`[...document.querySelectorAll('.chips .chip')].map((n) => n.textContent).join('|')`);
+check('声明了 hotTags 的源显示标签', tagChips && tagText === '甲|乙', `chips=${tagText}`);
+await shot('07-search-with-tags');
 
 /* --- 结果 -------------------------------------------------------- */
 await sleep(500);

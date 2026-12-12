@@ -24,6 +24,7 @@
   "caps": {
     "latest": true,
     "search": true,
+    "hotTags": true,
     "popular": true,
     "promote": true,
     "categories": true,

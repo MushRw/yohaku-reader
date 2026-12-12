@@ -386,6 +386,15 @@ function pageOf(items, page) {
     });
   },
 
+  /**
+   * 热搜词。对所有人一样，所以匿名取：带着过期会话去问，只会被 401 拦下来，
+   * 而搜索页并不需要登录才能显示这一行。
+   */
+  async hotTags() {
+    const payload = await request('hot_tags', { anonymous: true });
+    return Array.isArray(payload) ? payload.map(function (tag) { return text(tag); }) : [];
+  },
+
   async album(id) {
     const detail = await get('album', { id: id });
     if (!detail || detail.id === undefined || detail.id === null) throw new Error('没有这本漫画');

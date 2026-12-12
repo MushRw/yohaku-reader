@@ -27,23 +27,37 @@ import {
 /**
  * Hot tags change once in a blue moon, but the search tab is unmounted every
  * time another tab is opened — so entering it always refetched the chip row
- * and showed an empty strip until the answer landed. One promise per session
- * is enough; failures are not cached so the retry still works.
+ * and showed an empty strip until the answer landed. One promise per source is
+ * enough; failures are not cached so the retry still works.
+ *
+ * Keyed by source because this lives longer than any page does: the app is
+ * remounted on a source switch, this module is not, and a promise kept from
+ * the previous source would hand its tags to the next one.
  */
-let hotTagsPromise: Promise<string[]> | null = null;
+let hotTagsCache: { sourceId: string; promise: Promise<string[]> } | null = null;
 
 function loadHotTags(): Promise<string[]> {
-  if (!hotTagsPromise) {
-    /* Trending keywords are a site feature; a library has none. Resolving to an
-       empty row keeps the search page's own layout intact. */
-    const owner = activeSource();
-    if (!owner.hotTags) return Promise.resolve([]);
-    hotTagsPromise = owner.hotTags().catch((error: unknown) => {
-      hotTagsPromise = null;
-      throw error;
-    });
-  }
-  return hotTagsPromise;
+  /* Trending keywords are a site feature; a library has none. Resolving to an
+     empty row keeps the search page's own layout intact.
+     The capability comes first: every source has a `hotTags` method (the script
+     one throws when its package never declared it), so asking whether the
+     method exists answers nothing — `caps` is where the promise is made. */
+  const owner = activeSource();
+  if (!owner.caps.hotTags || !owner.hotTags) return Promise.resolve([]);
+  if (hotTagsCache && hotTagsCache.sourceId === owner.id) return hotTagsCache.promise;
+
+  const entry: { sourceId: string; promise: Promise<string[]> } = {
+    sourceId: owner.id,
+    promise: Promise.resolve([]),
+  };
+  entry.promise = owner.hotTags().catch(() => {
+    /* A decorative strip is not worth a failed page: drop the cached promise
+       so the next visit asks again, and show the row as absent this time. */
+    if (hotTagsCache === entry) hotTagsCache = null;
+    return [];
+  });
+  hotTagsCache = entry;
+  return entry.promise;
 }
 
 /**
@@ -112,7 +126,16 @@ function SearchBody({ initialQuery }: { initialQuery?: string }) {
   const { toast } = useApp();
   const prefs = usePrefs();
 
-  const { data: tags, error: tagsError, reload: reloadTags } = useAsync(loadHotTags, [], 'search:tags');
+  const owner = activeSource();
+  /* The cache key carries the source for the same reason the promise does:
+     `useAsync` seeds its first render from storage, which outlives the remount
+     a source switch triggers — without the id the new source would briefly show
+     the previous one's tags, and then overwrite that cache with its own. */
+  const { data: tags, error: tagsError, reload: reloadTags } = useAsync(
+    loadHotTags,
+    [owner.id],
+    `search:tags:${owner.id}`,
+  );
 
   useEffect(() => {
     lastQuery = query;
