@@ -61,3 +61,9 @@ out/
 # templates are what is publishable; these two files are the secret.
 sources/site/main.js
 sources/site/manifest.json
+
+# The packed source is an output, and it carries the salts and the real hosts
+# inside. `npm run pack:site` writes it here; the site-source job writes it on
+# the runner. Neither should ever be tracked — the archive is what leaks if it
+# is, and it is the one file the repository promises not to contain.
+yohaku-site.ysrc
