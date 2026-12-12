@@ -10,7 +10,6 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { DEFAULT_SOURCE } from './keys';
 
 export type LibraryTab = 'recent' | 'follow' | 'favorite' | 'download';
 
@@ -47,14 +46,18 @@ function srcQuery(src?: string): string {
 /**
  * The `src` field for a route to a record that knows its source.
  *
- * Undefined for the default source, so the common case keeps a plain hash.
+ * Always written when there is a source — including the default one. The old
+ * shortcut ("default source keeps a plain hash") read as tidiness and behaved
+ * as a data bug: `src` absent does not mean "the default source", it means
+ * "whichever source is active", so a site download opened after switching to
+ * a folder landed on a different album that happened to share the number.
+ *
  * Every jump from a record — a history row, a download, a follow, the next
- * chapter — has to go through this: the reader and the detail page resolve an
- * id against the source named in the route, and without it they fall back to
- * whichever source is active, which is a different book with the same number.
+ * chapter — has to go through this. A plain hash is now reserved for links
+ * that genuinely belong to no particular source (an id typed into search).
  */
 export function srcParam(source?: string): string | undefined {
-  return !source || source === DEFAULT_SOURCE ? undefined : source;
+  return source || undefined;
 }
 
 function detailRoute(name: 'detail' | 'reader', raw: string): Route {

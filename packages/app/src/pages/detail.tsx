@@ -3,13 +3,13 @@ import { authorNames, seriesSnapshot, type ComicSummary } from '@yohaku/site';
 import type { SourcedChapter } from '@yohaku/source';
 import { useApp } from '../lib/store';
 import { coverFor, routeSource, SourceGoneError } from '../lib/source';
-import { goBack, navigate } from '../lib/router';
+import { goBack, navigate, srcParam } from '../lib/router';
 import { useAsync } from '../lib/useAsync';
 import { dropCache, readCache } from '../lib/staleCache';
 import { ComicCard, ConfirmDialog, Icon, LazyImage, StateView } from '../components/ui';
 import { formatCount, timeAgo } from '../lib/format';
 import { readRecent } from '../lib/recent';
-import { DEFAULT_SOURCE, readPageProgress } from '../lib/keys';
+import { readPageProgress } from '../lib/keys';
 import { markFollowSeen } from '../lib/follows';
 import {
   cancelDownload,
@@ -478,7 +478,7 @@ function ResumeButton({
            "waiting for the first check" for an album the user just opened. */
         const snapshot = seriesSnapshot(series);
         if (snapshot) markFollowSeen(albumId, snapshot, albumName, { create: true, source: srcId });
-        navigate({ name: 'reader', id: resume.id, src: srcId === DEFAULT_SOURCE ? undefined : srcId });
+        navigate({ name: 'reader', id: resume.id, src: srcParam(srcId) });
       }}
     >
       <Icon name="play" size={18} />
@@ -652,7 +652,7 @@ function ChapterList({
                      fully formed. */
                   const snapshot = seriesSnapshot(series);
                   if (snapshot) markFollowSeen(albumId, snapshot, albumName, { create: true, source: srcId });
-                  navigate({ name: 'reader', id: key, src: srcId === DEFAULT_SOURCE ? undefined : srcId });
+                  navigate({ name: 'reader', id: key, src: srcParam(srcId) });
                 }}
               >
                 <span className="chapter__index">{String(number).padStart(2, '0')}</span>

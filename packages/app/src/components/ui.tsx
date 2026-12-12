@@ -10,10 +10,9 @@ import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from '
 import { createPortal } from 'react-dom';
 import type { ComicSummary } from '@yohaku/site';
 import { coverFor, coverKey, sourceFor, useCoverTick } from '../lib/source';
-import { navigate } from '../lib/router';
+import { navigate, srcParam } from '../lib/router';
 import { categoryName, formatCount, timeAgo } from '../lib/format';
 import { albumProgress } from '../lib/recent';
-import { DEFAULT_SOURCE } from '../lib/keys';
 
 /* ------------------------------------------------------------------ */
 /* Icons                                                               */
@@ -449,7 +448,7 @@ export const ComicCard = memo(function ComicCard({
           id: String(item.id),
           /* Carry the origin: the same id in two sources is two albums, and a
              card is the only place that still knows which one was tapped. */
-          src: sourceFor(item).id === DEFAULT_SOURCE ? undefined : sourceFor(item).id,
+          src: srcParam(sourceFor(item).id),
         })
       }
     >
@@ -487,7 +486,7 @@ export const ComicRow = memo(function ComicRow({ item }: { item: ComicSummary })
         navigate({
           name: 'detail',
           id: String(item.id),
-          src: sourceFor(item).id === DEFAULT_SOURCE ? undefined : sourceFor(item).id,
+          src: srcParam(sourceFor(item).id),
         })
       }
     >

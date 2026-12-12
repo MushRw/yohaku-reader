@@ -203,10 +203,13 @@ const seed = `
   /* --- a jump from a record has to carry its source ---------------------- */
   /* Storage being namespaced is not enough: a row that says "open chapter 7"
      without naming the source lands on the *active* source's 7, which is a
-     different book. The route is how the source survives the tap. */
+     different book. The route is how the source survives the tap.
+     The default source used to be exempt from this — a plain hash meant "the
+     site", and it stopped being true the day a second source could be active. */
   const r = await import('/src/lib/router.ts');
-  check('default source keeps a plain hash', r.srcParam('site') === undefined);
+  check('a record from the default source names it too', r.srcParam('site') === 'site');
   check('another source is named in the route', r.srcParam('alpha') === 'alpha');
+  check('an id with no source stays a bare hash', r.srcParam(undefined) === undefined);
   for (const name of ['reader', 'detail']) {
     const hash = r.routeToHash({ name, id: '7', src: r.srcParam('alpha') });
     const back = r.parseRoute(hash);
@@ -419,6 +422,114 @@ try {
     name: 'an online chapter of a removed source says why it cannot open',
     ok: goneText.includes('图源已被移除'),
     detail: goneText.slice(0, 80),
+  });
+
+  /* --- phase 3: the row itself must carry the source --------------------- */
+  /* The module assertions above check the helper. This one checks the caller:
+     a chapter downloaded while the site was active, opened after the user
+     switched to another library, must still open the site's chapter — not
+     whatever album happens to hold the same id in the source that is active
+     now. That is what a bare hash did: "no src" reads as "the active source". */
+  await client.send('Page.navigate', { url: `http://${DEV_HOST}:${DEV_PORT}/` });
+  for (let i = 0; i < 80; i += 1) {
+    const ready = await client.send('Runtime.evaluate', {
+      expression: 'document.body.innerText.length',
+      returnByValue: true,
+    });
+    if ((ready.result?.value ?? 0) > 0) break;
+    await sleep(250);
+  }
+
+  const linkSeed = `
+    (async () => {
+      const png = Uint8Array.from(atob('${TINY_PNG}'), (c) => c.charCodeAt(0));
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open('yohaku-offline', 2);
+        request.onupgradeneeded = () => {
+          const d = request.result;
+          if (!d.objectStoreNames.contains('pages')) {
+            d.createObjectStore('pages', { keyPath: ['source', 'albumId', 'index'] });
+          }
+          if (!d.objectStoreNames.contains('chapters')) {
+            d.createObjectStore('chapters', { keyPath: ['source', 'id'] });
+          }
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const blob = new Blob([png], { type: 'image/png' });
+      const tx = db.transaction(['pages', 'chapters'], 'readwrite');
+      tx.objectStore('pages').put({
+        source: 'site', albumId: '7', index: 0, page: 0,
+        image: '/site-1.png', blob, size: blob.size,
+      });
+      tx.objectStore('chapters').put({
+        source: 'site', id: '7', name: '站点下过的那一章', total: 1, done: 1,
+        bytes: blob.size, at: Date.now(), status: 'done', auto: true, scrambleId: 0,
+        pages: [{ page: 0, image: '/site-1.png' }],
+      });
+      await new Promise((resolve, reject) => {
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+      /* A second library, and it is the active one. */
+      localStorage.setItem(
+        'yohaku.sources',
+        JSON.stringify([{ id: 'alpha', kind: 'opds', name: '另一家书库', url: 'http://127.0.0.1:1/opds' }]),
+      );
+      localStorage.setItem('yohaku.activeSource', 'alpha');
+      return true;
+    })()
+  `;
+  const linkSeeded = await client.send('Runtime.evaluate', {
+    expression: linkSeed,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  if (linkSeeded.exceptionDetails) {
+    throw new Error('link seed failed: ' + JSON.stringify(linkSeeded.exceptionDetails));
+  }
+
+  await client.send('Page.reload');
+  await sleep(2500);
+  await client.send('Runtime.evaluate', { expression: "location.hash = '#/library/download'" });
+  await sleep(2500);
+  /* Cached chapters are one tap away; the row is the thing under test. */
+  await client.send('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const open = [...document.querySelectorAll('button')].find((b) => b.textContent.includes('查看缓存章节'));
+        if (open) open.click();
+        return Boolean(open);
+      })()
+    `,
+  });
+  await sleep(1200);
+  const clickedRow = await client.send('Runtime.evaluate', {
+    expression: `
+      (() => {
+        /* By name: the download groups above it are rows of their own, and the
+           first .dload__open on the page is not the one under test. */
+        const row = [...document.querySelectorAll('.dload__open')].find((b) => b.textContent.includes('站点下过的那一章'));
+        if (!row) return 'no-row';
+        row.click();
+        return 'ok';
+      })()
+    `,
+    returnByValue: true,
+  });
+  await sleep(2500);
+  const jumped = await client.send('Runtime.evaluate', {
+    expression:
+      "JSON.stringify({ hash: location.hash, pages: document.querySelectorAll('.reader__page').length, active: localStorage.getItem('yohaku.activeSource') })",
+    returnByValue: true,
+  });
+  const jump = JSON.parse(jumped.result?.value ?? '{}');
+  results.push({
+    name: 'a site download opens as the site, not as the active library',
+    ok: clickedRow.result?.value === 'ok' && String(jump.hash).includes('src=site') && jump.pages > 0,
+    detail: `row=${clickedRow.result?.value} hash=${jump.hash} pages=${jump.pages} active=${jump.active}`,
   });
 
   let failed = 0;
