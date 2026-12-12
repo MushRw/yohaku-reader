@@ -1,12 +1,12 @@
 /**
  * Sources the app knows about, and their lifecycle.
  *
- * The built-in source is constructed in `api.ts` (it needs the site client)
- * and registered here, because this module is also the one that runs at boot
- * and reads the user's list. Everything else lives as a small JSON list and is
- * instantiated at boot. Keeping the list flat (id, kind, url, credentials)
- * means a future script source is one more `kind` rather than a second storage
- * format.
+ * The only built-in source is the local folder, constructed here and registered
+ * at boot because this module is the one that reads the user's list. Everything
+ * else is a small JSON list (OPDS) or a `.ysrc` in IndexedDB, instantiated at
+ * boot. Keeping the list flat (id, kind, url, credentials) is what let the
+ * script source become one more `kind` rather than a second storage format — and
+ * what let the site leave the app entirely without touching this file.
  *
  * Registered is not the same as enabled: switching a source off leaves it in
  * the registry so that history, follows and downloads that point at it still
@@ -34,8 +34,8 @@ import { noteCoverReady } from './source';
 /**
  * Comics on this machine, and the default source.
  *
- * Constructed here rather than in `api.ts` because it needs no network client:
- * the only thing it talks to is the shell (or, in a test, a fake shelf).
+ * Constructed here, not in a provider factory, because it needs no network
+ * client: the only thing it talks to is the shell (or, in a test, a fake shelf).
  */
 export const localSource = new LocalSource(localLibrary);
 /* Covers can only be addressed once the shelf has been scanned, which happens
