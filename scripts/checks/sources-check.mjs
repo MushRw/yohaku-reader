@@ -3,7 +3,7 @@
  *
  * 起一个最小 OPDS 服务（一个 entry + 一个两页 CBZ），在 App 里走完：
  *   设置 → 图源 → 添加 → 浏览 → 详情 → 阅读
- * 同时确认内置源没被破坏。
+ * 同时确认默认的本地文件夹源还在（应用已经不内置任何站点）。
  *
  *   EDGE_NO_PROXY=1 node .build/sources-check.mjs
  */
@@ -183,19 +183,28 @@ await send('Page.enable');
 await send('Runtime.enable');
 await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
 
+const results = [];
+const check = (name, ok, detail = '') => {
+  results.push([name, ok]);
+  console.log(`${ok ? '✓' : '✗'} ${name}${detail ? `  ${detail}` : ''}`);
+};
+
 await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
 await until(`!!document.querySelector('.nav')`, 20000);
 await ev(`localStorage.clear()`);
 await send('Page.reload');
 await until(`!!document.querySelector('.nav')`, 20000);
 
-/* 1. 内置源仍在 */
-console.log(`内置源注册: ${await ev(`!!document.querySelector('.nav')`)}`);
+/* 1. 没有站点也要有默认源 */
+check('应用启动，底部导航在', await ev(`!!document.querySelector('.nav')`),
+  await ev(`[...document.querySelectorAll('.nav__item')].map((n) => n.textContent.trim()).join(',')`));
 
 /* 2. 设置页 → 图源 */
 await ev(`location.hash = '#/settings'`);
 const hasSection = await until(`document.body.textContent.includes('图源')`, 15000);
-console.log(`设置页出现「图源」: ${hasSection ? '✓' : '✗'}`);
+check('设置页出现「图源」', hasSection);
+check('默认的本地漫画源在列表里',
+  await until(`document.body.textContent.includes('本地漫画')`, 10000));
 await shot('01-settings');
 
 /* 3. 表单添加 */
@@ -215,8 +224,10 @@ await ev(`
 await sleep(300);
 await ev(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes('添加图源')).click()`);
 const added = await until(`document.body.textContent.includes('测试书库')`, 10000);
-console.log(`添加 OPDS 源: ${added ? '✓' : '✗'}`);
-console.log(`  存储: ${await ev(`localStorage.getItem('yohaku.sources')`)}`);
+check('添加 OPDS 源', added);
+const stored = await ev(`localStorage.getItem('yohaku.sources')`);
+check('添加的源写进了存储', Boolean(stored) && stored.includes('测试书库') && stored.includes('opds'),
+  String(stored).slice(0, 120));
 await shot('02-added');
 
 /* 4. 浏览该源 */
@@ -229,15 +240,16 @@ await ev(`
 `);
 const inFeed = await until(`location.hash.startsWith('#/source/')`, 8000);
 const hasCard = await until(`document.querySelectorAll('.card').length > 0`, 15000);
-console.log(`进入源浏览页: ${inFeed ? '✓' : '✗'}  卡片: ${hasCard ? await ev(`document.querySelectorAll('.card').length`) : '0'}`);
-console.log(`  卡片文本: ${await ev(`[...document.querySelectorAll('.card__title')].map((n) => n.textContent).join(' | ')`)}`);
+check('进入源浏览页并画出卡片', inFeed && hasCard,
+  `cards=${await ev(`document.querySelectorAll('.card').length`)}`);
+check('卡片来自 OPDS 的 entry', (await ev(`[...document.querySelectorAll('.card__title')].map((n) => n.textContent).join(' | ')`)).includes('两页的测试书'));
 await shot('03-feed');
 
 /* 5. 详情 */
 await ev(`document.querySelector('.card').click()`);
 const inDetail = await until(`location.hash.startsWith('#/detail/')`, 8000);
 const heroName = await ev(`document.querySelector('.hero__title, h1, .detail__title')?.textContent ?? ''`);
-console.log(`进入详情: ${inDetail ? '✓' : '✗'} ${await ev('location.hash')}  标题: ${heroName}`);
+check('进入详情', inDetail && heroName.includes('两页的测试书'), `${await ev('location.hash')} ${heroName}`);
 await sleep(800);
 await shot('04-detail');
 
@@ -247,19 +259,24 @@ if (opened) {
   await ev(`document.querySelector('.btn--primary').click()`);
 }
 const inReader = await until(`location.hash.startsWith('#/reader/')`, 12000);
-const imgs = await until(
-  `document.querySelectorAll('.reader__page img, .reader__page canvas').length > 0`,
-  25000,
-);
-console.log(`进入阅读: ${inReader ? '✓' : '✗'}  页面元素: ${imgs ? await ev(`document.querySelectorAll('.reader__page img, .reader__page canvas').length`) : '0'}`);
-console.log(`  payload: ${await ev(`(document.querySelectorAll('.reader__page').length)`)} 个页盒`);
+const pageBoxes = await until(`document.querySelectorAll('.reader__page').length >= 2`, 25000);
+check('进入阅读页', inReader);
+check('CBZ 的两页都在', pageBoxes,
+  `页盒=${await ev(`document.querySelectorAll('.reader__page').length`)}`);
 await sleep(2500);
+check('页图真的解码了', (await ev(`[...document.querySelectorAll('.reader__page img')]
+  .filter((i) => i.complete && i.naturalWidth > 0).length`)) > 0);
 await shot('05-reader');
 
-console.log(`\n控制台错误: ${logs.length}`);
-for (const line of logs.slice(0, 6)) console.log(`  ${line.slice(0, 200)}`);
+const appErrors = logs.filter((line) => !/favicon|DevTools|Download the React/i.test(line));
+check('全程 0 console 错误', appErrors.length === 0, appErrors.slice(0, 2).join(' | '));
+
+const bad = results.filter(([, ok]) => !ok);
+console.log(`\n${results.length - bad.length}/${results.length} 通过`);
+if (bad.length) console.log('失败：', bad.map(([n]) => n).join(' / '));
 console.log(`产物: ${OUT}`);
 
 ws.close();
 edge.kill();
 server.close();
+process.exit(bad.length ? 1 : 0);

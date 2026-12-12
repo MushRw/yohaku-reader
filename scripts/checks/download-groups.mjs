@@ -1,7 +1,7 @@
 /**
  * 下载列表按作品分组。
  *
- * 直接往 IndexedDB（jm-offline）里写三组记录，不碰网络：
+ * 直接往 IndexedDB（yohaku-offline）里写三组记录，不碰网络：
  *   - 长作品 9 章  → 超过自动折叠阈值，应默认收起
  *   - 短作品 3 章  → 默认展开
  *   - 无 seriesId 的 2 章 → 归到「未记录作品」
@@ -128,6 +128,11 @@ await send('Page.addScriptToEvaluateOnNewDocument', {
 
 const report = {};
 const step = (name) => console.log(`\n--- ${name} ---`);
+const results = [];
+const check = (name, ok, detail = '') => {
+  results.push([name, ok]);
+  console.log(`${ok ? '✓' : '✗'} ${name}${detail ? `  ${detail}` : ''}`);
+};
 
 await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/#/settings` });
 await sleep(4000);
@@ -250,9 +255,27 @@ console.log('groups', JSON.stringify(report.groups, null, 2));
 console.log('summary', report.summary);
 await shot('folded');
 
+const byTitle = (list, title) => list.find((g) => g.title === title) ?? null;
+const LONG = '長編作品のテスト';
+const SHORT = '短編テスト';
+const UNKNOWN = '未记录作品';
+check('三组都在（长 / 短 / 未记录）',
+  report.groups.length === 3 &&
+    [LONG, SHORT, UNKNOWN].every((t) => byTitle(report.groups, t) !== null),
+  report.groups.map((g) => g.title).join(' | '));
+check('短作品默认展开，章节按插入顺序',
+  JSON.stringify(byTitle(report.groups, SHORT)?.rows) === JSON.stringify(['1.1', '1.2', '1.3']) &&
+    byTitle(report.groups, SHORT)?.expanded === true);
+check('长作品默认收起', byTitle(report.groups, LONG)?.expanded === false &&
+  byTitle(report.groups, LONG)?.rows.length === 0);
+check('没有 seriesId 的记录归到「未记录作品」',
+  byTitle(report.groups, UNKNOWN)?.expanded === true &&
+    JSON.stringify(byTitle(report.groups, UNKNOWN)?.rows) === JSON.stringify(['未编号甲', '未编号乙']));
+check('汇总：3 部 · 14 章', /3 部/.test(report.summary ?? '') && /14 章/.test(report.summary ?? ''),
+  report.summary);
+
 /* Target by title, not by position: groups are ordered by newest chapter, and
    the two-chapter album is the most recent. */
-const LONG = '長編作品のテスト';
 
 const boxOfGroupControl = (title, selector) => `(() => {
   const group = [...document.querySelectorAll('.dgroup')].find(
@@ -278,6 +301,11 @@ if (longToggle) {
 report.afterExpand = await evaluate(readGroups);
 report.longAfterExpand = report.afterExpand.find((g) => g.title === LONG) ?? null;
 console.log('long album after expand', JSON.stringify(report.longAfterExpand, null, 2));
+check('展开后长作品按数字序列出 9 章',
+  report.longAfterExpand?.expanded === true &&
+    JSON.stringify(report.longAfterExpand?.rows) ===
+      JSON.stringify(['1.1', '2.2', '2.10', '3.1', '4.1', '5.1', '7.1', '8.1', '9.1']),
+  (report.longAfterExpand?.rows ?? []).join(' '));
 await shot('expanded');
 
 step('group delete asks first');
@@ -299,6 +327,12 @@ report.confirm = await evaluate(`(() => {
   };
 })()`);
 console.log('confirm', JSON.stringify(report.confirm, null, 2));
+check('整组删除先确认，文案点明作品与数量',
+  (report.confirm?.title ?? '').includes(`《${LONG}》`) &&
+    (report.confirm?.detail ?? '').includes('9 章') &&
+    JSON.stringify(report.confirm?.buttons) === JSON.stringify(['取消', '全部删除']));
+check('确认框在屏幕中间、挂在 body 上',
+  report.confirm?.centred === true && report.confirm?.inBody === true);
 await shot('confirm');
 
 step('cancel leaves everything in place');
@@ -317,6 +351,7 @@ report.afterCancel = await evaluate(`({
   confirmOpen: Boolean(document.querySelector('.confirm')),
 })`);
 console.log('after cancel', JSON.stringify(report.afterCancel));
+check('取消后什么都没删', report.afterCancel?.groups === 3 && report.afterCancel?.confirmOpen === false);
 
 step('confirming deletes the whole album');
 const trashAgain = await evaluate(boxOfGroupControl(LONG, '.dgroup__del'));
@@ -354,6 +389,14 @@ report.afterDelete = await evaluate(`(async () => {
   };
 })()`);
 console.log('after delete', JSON.stringify(report.afterDelete, null, 2));
+check('只删掉了长作品这一组',
+  JSON.stringify(report.afterDelete?.groups) === JSON.stringify([SHORT, UNKNOWN]) &&
+    report.afterDelete?.rows === 5,
+  `${report.afterDelete?.groups?.join(' | ')} rows=${report.afterDelete?.rows}`);
+check('库里只剩另外两组的 5 章',
+  JSON.stringify(report.afterDelete?.chapterIds) ===
+    JSON.stringify(['920000', '920001', '920002', '930000', '930001']),
+  (report.afterDelete?.chapterIds ?? []).join(','));
 await shot('deleted');
 
 /* A desktop pass, because the shelf has its own grid above 900 px. */
@@ -367,8 +410,15 @@ await sleep(1200);
 await shot('desktop');
 
 writeFileSync(join(OUT, 'report.json'), JSON.stringify(report, null, 2));
-console.log('\nerrors', await evaluate('window.__err ?? null'));
+const pageError = await evaluate('window.__err ?? null');
+check('页面没有未捕获的异常', pageError === null, String(pageError));
+
+const bad = results.filter(([, ok]) => !ok);
+console.log(`\n${results.length - bad.length}/${results.length} 通过`);
+if (bad.length) console.log('失败：', bad.map(([n]) => n).join(' / '));
+console.log(`报告: ${join(OUT, 'report.json')}`);
 
 ws.close();
 edge.kill();
 server.close();
+process.exit(bad.length ? 1 : 0);
