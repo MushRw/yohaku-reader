@@ -18,6 +18,7 @@ export {
   unregisterSource,
 } from './registry.js';
 export { createSiteSource, SiteSource, SITE_SOURCE_ID } from './providers/site.js';
+export { LocalSource, LOCAL_SOURCE_ID, type LocalLibrary } from './providers/local.js';
 export { createOpdsSource, OpdsSource, parseAtom, unpackCbz, type OpdsConfig } from './providers/opds.js';
 export { naturalCompare, readZipDirectory, readZipEntry, readZipText, type ZipEntry } from './zip.js';
 export * from './script/index.js';

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ComicSummary, PromoteSection } from '@yohaku/site';
+import { LOCAL_SOURCE_ID, type LocalSource } from '@yohaku/source';
 import { useApp } from '../lib/store';
-import { activeSource } from '../lib/active';
+import { activeSource, useSourcesVersion } from '../lib/active';
 import { navigate, srcParam } from '../lib/router';
 import { useAsync } from '../lib/useAsync';
 import { usePagedList } from '../lib/usePagedList';
@@ -284,12 +285,16 @@ function SectionRail({ section, index }: { section: PromoteSection; index: numbe
 
 function LatestFeed() {
   const owner = activeSource();
+  /* Bumped when a source changes what it would return without changing id —
+     picking a folder for the local shelf is the case: same source, different
+     shelf, so the list cache has to be keyed by something that moves. */
+  const version = useSourcesVersion();
   const list = usePagedList<ComicSummary>(
     (page) => owner.latest({ index: page }).then((r) => r.items),
     /* Keyed by source too: the page tree is remounted on a switch, but the
        list cache outlives it, and without the id the new source opens on the
        old source's rows. */
-    `latest:${owner.id}`,
+    `latest:${owner.id}:${version}`,
   );
   const sentinel = useSentinel(list.loadMore, list.items.length > 0);
 
@@ -297,6 +302,21 @@ function LatestFeed() {
      better than a skeleton that never resolves. */
   if (!owner.caps.latest) {
     return <StateView icon="info" title="当前图源没有列表" detail="它可能只能按分类或搜索浏览" />;
+  }
+
+  /* The local shelf is the default source, and its only empty state is "no
+     folder picked yet". That is not a failure — it is the next step, so it
+     gets a button instead of a retry loop. */
+  if (owner.id === LOCAL_SOURCE_ID && (owner as LocalSource).configured === false) {
+    return (
+      <StateView
+        icon="library"
+        title="选择漫画文件夹"
+        detail="书架从本机的一个文件夹读取：每个子文件夹是一本漫画。图片直接从磁盘读，不经过网络。"
+        actionLabel="选择文件夹"
+        onAction={() => navigate({ name: 'sourceSettings', id: LOCAL_SOURCE_ID })}
+      />
+    );
   }
 
   if (list.items.length === 0) {

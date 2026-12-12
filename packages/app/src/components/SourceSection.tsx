@@ -174,6 +174,16 @@ export function SourceSection() {
                   切换
                 </button>
               ) : null}
+              {/* Every source has settings, even when the answer is "nothing
+                  to configure here": one place to look beats a rule. */}
+              <button
+                className="chip chip--icon"
+                aria-label={`${source.name} 的设置`}
+                title="设置"
+                onClick={() => navigate({ name: 'sourceSettings', id: source.id })}
+              >
+                <Icon name="settings" size={13} strokeWidth={2} />
+              </button>
               <button
                 className={`switch${enabled ? ' switch--on' : ''}`}
                 role="switch"

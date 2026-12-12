@@ -34,6 +34,9 @@ const SectionPage = lazy(() => import('./pages/section').then((m) => ({ default:
 const DiscoverPage = lazy(() => import('./pages/discover').then((m) => ({ default: m.DiscoverPage })));
 const AuthorPage = lazy(() => import('./pages/author').then((m) => ({ default: m.AuthorPage })));
 const SourcePage = lazy(() => import('./pages/source').then((m) => ({ default: m.SourcePage })));
+const SourceSettingsPage = lazy(() =>
+  import('./pages/sourceSettings').then((m) => ({ default: m.SourceSettingsPage })),
+);
 
 const TABS = [
   { name: 'home', label: '首页', icon: 'home' },
@@ -300,6 +303,8 @@ function renderPage(route: Route) {
       return <DetailPage id={route.id} src={route.src} />;
     case 'source':
       return <SourcePage id={route.id} />;
+    case 'sourceSettings':
+      return <SourceSettingsPage id={route.id} />;
     case 'section':
       return <SectionPage id={route.id} title={route.title} />;
     case 'author':

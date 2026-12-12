@@ -26,6 +26,8 @@ export type Route =
   | { name: 'reader'; id: string; src?: string }
   /** A source's own catalogue, opened from the source list. */
   | { name: 'source'; id: string }
+  /** One source's settings: its folder, its account, its line. */
+  | { name: 'sourceSettings'; id: string }
   /** A name, not an id: the library has no author endpoint. See `@yohaku/site`'s author module. */
   | { name: 'author'; author: string }
   /** One home section, opened from its "更多" link. */
@@ -97,7 +99,9 @@ export function parseRoute(hash: string): Route {
     case 'reader':
       return rest[0] ? detailRoute('reader', rest[0]) : { name: 'home' };
     case 'source':
-      return rest[0] ? { name: 'source', id: decodeURIComponent(rest[0]) } : { name: 'settings' };
+      if (!rest[0]) return { name: 'settings' };
+      if (rest[1] === 'settings') return { name: 'sourceSettings', id: decodeURIComponent(rest[0]) };
+      return { name: 'source', id: decodeURIComponent(rest[0]) };
     default:
       return { name: 'home' };
   }
@@ -117,6 +121,8 @@ export function routeToHash(route: Route): string {
       return `#/reader/${encodeURIComponent(route.id)}${srcQuery(route.src)}`;
     case 'source':
       return `#/source/${encodeURIComponent(route.id)}`;
+    case 'sourceSettings':
+      return `#/source/${encodeURIComponent(route.id)}/settings`;
     case 'author':
       return `#/author/${encodeURIComponent(route.author)}`;
     case 'section':

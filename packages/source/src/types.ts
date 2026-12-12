@@ -191,3 +191,34 @@ export class UnsupportedSourceError extends Error {
     this.source = source;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Local files                                                         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * One chapter of a book that lives on this machine.
+ *
+ * `images` are absolute paths, not URLs: only the shell knows how a path
+ * becomes something the webview may load, so the translation happens at the
+ * `LocalLibrary` boundary instead of here.
+ */
+export interface LocalChapter {
+  /** Relative to the picked folder, `/`-separated. Stable across restarts. */
+  id: string;
+  name: string;
+  images: string[];
+}
+
+/** One book: a folder of images, or an archive sitting in the shelf folder. */
+export interface LocalBook {
+  id: string;
+  title: string;
+  /** Absolute path of the folder or archive. */
+  path: string;
+  kind: 'dir' | 'archive';
+  chapters: LocalChapter[];
+  bytes: number;
+  /** Last modification, in milliseconds. */
+  mtime: number;
+}

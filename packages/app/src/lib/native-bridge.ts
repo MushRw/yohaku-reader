@@ -59,6 +59,21 @@ const PORT_FIRST = 47653;
 const PORT_TRIES = 8;
 const TIMEOUT_MS = 800;
 
+/** Shared secret and the port actually found, for other local-bridge callers. */
+export const BRIDGE_KEY = KEY;
+
+let loopbackBase: string | null = null;
+
+/**
+ * Base URL of the shell's loopback server, once it has answered a ping.
+ *
+ * Null in the browser and on Android. Callers that build a URL against this
+ * (the local library does, for page bytes) must treat null as "no such file".
+ */
+export function bridgeBase(): string | null {
+  return loopbackBase;
+}
+
 const short = (url: string) => (url.length > 120 ? `${url.slice(0, 117)}...` : url);
 
 const base64ToBytes = (input: string): Uint8Array => {
@@ -93,6 +108,7 @@ async function probeLoopback(): Promise<Transport | null> {
       if (!response.ok) continue;
       const text = await response.text();
       if (!text.includes('"ok"')) continue;
+      loopbackBase = base;
       return {
         mode: 'loopback',
         call: async (url, method, headers, body) => {
@@ -179,6 +195,23 @@ const inDesktopShell =
  * chrome does — would see the shim and conclude "Android".
  */
 export const isDesktopShell = inDesktopShell;
+
+/**
+ * Call a Tauri command.
+ *
+ * Async and untyped on purpose: the only commands the app calls are the local
+ * library ones, and a wrong argument name shows up as a rejected promise at
+ * the one call site rather than as a broken global.
+ */
+export async function invokeCommand<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  const invoke: Invoke | undefined =
+    scope.__TAURI__?.core?.invoke ??
+    (typeof scope.__TAURI_INTERNALS__?.invoke === 'function'
+      ? scope.__TAURI_INTERNALS__.invoke.bind(scope.__TAURI_INTERNALS__)
+      : undefined);
+  if (!invoke) throw new Error('这台设备没有桌面桥');
+  return (await invoke(command, args)) as T;
+}
 
 if (inDesktopShell) {
   const headerObject = (source: HeadersInit | undefined): Record<string, string> => {

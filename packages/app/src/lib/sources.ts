@@ -19,6 +19,7 @@
  */
 
 import {
+  LocalSource,
   ScriptSource,
   createOpdsSource,
   getSource,
@@ -26,9 +27,21 @@ import {
   unregisterSource,
 } from '@yohaku/source';
 import { siteSource } from './api';
+import { localLibrary } from './local-library';
 import { createScriptHost } from './script-host';
 import { listPackages, removePackage, installFile, type StoredPackage } from './script-files';
 import { noteCoverReady } from './source';
+
+/**
+ * Comics on this machine, and the default source.
+ *
+ * Constructed here rather than in `api.ts` because it needs no network client:
+ * the only thing it talks to is the shell (or, in a test, a fake shelf).
+ */
+export const localSource = new LocalSource(localLibrary);
+/* Covers can only be addressed once the shelf has been scanned, which happens
+   after the first paint; this is how the placeholder turns into an image. */
+localSource.onCover((id) => noteCoverReady(`local:${id}`));
 
 export interface StoredSource {
   id: string;
@@ -94,11 +107,15 @@ function instantiate(config: StoredSource): void {
   );
 }
 
-/** Register the built-in source and every stored one. Idempotent; runs at boot. */
+/** Register the built-in sources and every stored one. Idempotent; runs at boot. */
 export function bootSources(): void {
-  /* The built-in source has no storage entry of its own — it is whatever the
-     app was built with. Registered unconditionally, switched off by the deny
-     list in `active.ts` if that is what the user chose. */
+  /* Order is the order of the settings list and the fallback for "no source
+     chosen yet", so the local shelf comes first: a folder on this machine is
+     the thing a reader who has not touched any settings can actually use. */
+  if (!getSource(localSource.id)) registerSource(localSource);
+  /* The site source has no storage entry of its own — it is whatever the app
+     was built with. Registered unconditionally, switched off by the deny list
+     in `active.ts` if that is what the user chose. */
   if (!getSource(siteSource.id)) registerSource(siteSource);
   for (const config of readStoredSources()) instantiate(config);
 }

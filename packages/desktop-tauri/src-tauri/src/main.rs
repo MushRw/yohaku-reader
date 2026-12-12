@@ -2,8 +2,8 @@
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -219,6 +219,339 @@ fn yohaku_log(line: String) {
     log_line(&format!("js {line}"));
 }
 
+/* ------------------------------------------------------------------ */
+/* Local library                                                       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Folders the user has granted this app.
+ *
+ * The only thing standing between "the reader can show a comic" and "any web
+ * page that can reach 127.0.0.1 reads C:\Users\..." is this list: every path
+ * that reaches the disk — a scan, or one page image — has to canonicalise to
+ * somewhere under one of these entries.
+ */
+static LOCAL_ROOTS: OnceLock<Mutex<Vec<PathBuf>>> = OnceLock::new();
+
+fn local_roots() -> &'static Mutex<Vec<PathBuf>> {
+    LOCAL_ROOTS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn grant_root(root: &str) -> Result<PathBuf, String> {
+    let path = std::fs::canonicalize(root).map_err(|error| format!("目录打不开: {root} ({error})"))?;
+    if !path.is_dir() {
+        return Err(format!("不是文件夹: {root}"));
+    }
+    let mut roots = local_roots().lock().map_err(|_| "root lock poisoned".to_string())?;
+    if !roots.iter().any(|known| path.starts_with(known)) {
+        roots.push(path.clone());
+    }
+    Ok(path)
+}
+
+/** True when `path` resolves inside a folder the user picked in this session. */
+fn under_granted_root(path: &Path) -> bool {
+    let Ok(real) = std::fs::canonicalize(path) else {
+        return false;
+    };
+    let Ok(roots) = local_roots().lock() else {
+        return false;
+    };
+    roots.iter().any(|root| real.starts_with(root))
+}
+
+const IMAGE_EXTS: [&str; 9] = ["jpg", "jpeg", "png", "webp", "avif", "gif", "bmp", "jxl", "heic"];
+/* Archives are recognised but not listed yet (see `yohaku_local_scan`); the
+   constant stays so the next step is a change here, not a re-discovery. */
+#[allow(dead_code)]
+const ARCHIVE_EXTS: [&str; 2] = ["cbz", "zip"];
+
+fn extension_of(path: &Path) -> String {
+    path.extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+}
+
+fn is_image(path: &Path) -> bool {
+    IMAGE_EXTS.contains(&extension_of(path).as_str())
+}
+
+#[allow(dead_code)]
+fn is_archive(path: &Path) -> bool {
+    ARCHIVE_EXTS.contains(&extension_of(path).as_str())
+}
+
+/**
+ * Every image under `dir`, parents before subfolders.
+ *
+ * Three levels is enough for the layouts comics actually ship in
+ * (`book/chapter/page.jpg`, or `book/vol1/chapter/page.jpg`) and stops a
+ * symlink loop from walking forever.
+ */
+fn collect_images(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
+    if depth > 3 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut here: Vec<PathBuf> = Vec::new();
+    let mut folders: Vec<PathBuf> = Vec::new();
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else { continue };
+        let path = entry.path();
+        if kind.is_dir() {
+            folders.push(path);
+        } else if kind.is_file() && is_image(&path) {
+            here.push(path);
+        }
+    }
+    here.sort();
+    out.extend(here);
+    folders.sort();
+    for folder in folders {
+        collect_images(&folder, depth + 1, out);
+    }
+}
+
+/** Only the images sitting directly in `dir`; subfolders are not entered. */
+fn images_here(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut here: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|entry| {
+            entry.file_type().map(|kind| kind.is_file()).unwrap_or(false)
+                && is_image(&entry.path())
+        })
+        .map(|entry| entry.path())
+        .collect();
+    here.sort();
+    here
+}
+
+fn subfolders(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut folders: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|entry| {
+            entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false)
+                && !entry.file_name().to_string_lossy().starts_with('.')
+        })
+        .map(|entry| entry.path())
+        .collect();
+    folders.sort();
+    folders
+}
+
+fn strings(paths: &[PathBuf]) -> Vec<String> {
+    paths
+        .iter()
+        .map(|path| path.to_string_lossy().to_string())
+        .collect()
+}
+
+fn modified_ms(path: &Path) -> u64 {
+    std::fs::metadata(path)
+        .ok()
+        .and_then(|meta| meta.modified().ok())
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|span| span.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/** Path of `path` inside `base`, always with forward slashes. */
+fn relative_id(base: &Path, path: &Path) -> String {
+    path.strip_prefix(base)
+        .unwrap_or(path)
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy().to_string())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct LocalChapter {
+    id: String,
+    name: String,
+    /** Absolute page files, in reading order. */
+    images: Vec<String>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct LocalBook {
+    /** Relative to the root: survives the root folder being moved. */
+    id: String,
+    title: String,
+    /** Absolute path of the folder or archive. */
+    path: String,
+    /** `"dir"` or `"archive"`. */
+    kind: String,
+    chapters: Vec<LocalChapter>,
+    bytes: u64,
+    mtime: u64,
+}
+
+/**
+ * Chapters of one book folder.
+ *
+ * Two layouts are common and they mean different things, so they are told
+ * apart rather than merged:
+ *
+ *   - images sitting directly in the folder → one book, one chapter;
+ *   - no images in the folder itself, only subfolders → each subfolder with
+ *     images is a chapter.
+ *
+ * The old "flatten everything recursively" rule quietly glued chapter 1 and
+ * chapter 2 into one 300-page chapter, which is exactly the thing a reader
+ * with a folder-per-chapter library would notice first.
+ */
+fn chapters_of(base: &Path, book: &Path, title: &str) -> Vec<LocalChapter> {
+    let direct = images_here(book);
+    if !direct.is_empty() {
+        return vec![LocalChapter {
+            id: relative_id(base, book),
+            name: title.to_string(),
+            images: strings(&direct),
+        }];
+    }
+
+    let mut chapters = Vec::new();
+    for folder in subfolders(book) {
+        let mut pages = Vec::new();
+        collect_images(&folder, 0, &mut pages);
+        if pages.is_empty() {
+            continue;
+        }
+        let name = folder
+            .file_name()
+            .and_then(|value| value.to_str())
+            .unwrap_or("")
+            .to_string();
+        chapters.push(LocalChapter {
+            id: relative_id(base, &folder),
+            name,
+            images: strings(&pages),
+        });
+    }
+    chapters
+}
+
+/**
+ * One folder's worth of comics: every subfolder that holds images, plus every
+ * `.cbz`/`.zip` sitting at the top level.
+ *
+ * Deliberately shallow: a folder is a shelf. Archiving an entire disk into one
+ * screen would make the scan slow and the shelf useless.
+ */
+#[tauri::command]
+fn yohaku_local_scan(root: String) -> Result<Vec<LocalBook>, String> {
+    let base = grant_root(&root)?;
+    let entries = std::fs::read_dir(&base).map_err(|error| format!("读不了 {root}: {error}"))?;
+    let mut books: Vec<LocalBook> = Vec::new();
+
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        let Ok(kind) = entry.file_type() else { continue };
+        let path = entry.path();
+
+        if kind.is_dir() {
+            let chapters = chapters_of(&base, &path, &name);
+            if chapters.is_empty() {
+                continue;
+            }
+            books.push(LocalBook {
+                id: relative_id(&base, &path),
+                title: name,
+                path: path.to_string_lossy().to_string(),
+                kind: "dir".to_string(),
+                chapters,
+                bytes: 0,
+                mtime: modified_ms(&path),
+            });
+        }
+        /* Archives are listed but not opened yet: reading their central
+           directory needs a deflate implementation the shell does not carry
+           today. Kept out of the shelf rather than shown as a broken book. */
+    }
+
+    books.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+    log_line(&format!("local scan root={root} books={}", books.len()));
+    Ok(books)
+}
+
+/** Which folders are currently reachable; the settings screen shows these. */
+#[tauri::command]
+fn yohaku_local_roots() -> Vec<String> {
+    local_roots()
+        .lock()
+        .map(|roots| roots.iter().map(|root| root.to_string_lossy().to_string()).collect())
+        .unwrap_or_default()
+}
+
+fn reply_bytes(request: tiny_http::Request, status: u16, body: Vec<u8>, content_type: &str) {
+    let mut response = Response::from_data(body).with_status_code(status);
+    for (name, value) in [
+        ("Access-Control-Allow-Origin", "*"),
+        ("Access-Control-Allow-Headers", "*"),
+        ("Access-Control-Allow-Methods", "GET, POST, OPTIONS"),
+        /* A chapter is read repeatedly while scrolling; letting the webview
+           cache the bytes is the difference between one read and ten. */
+        ("Cache-Control", "max-age=300"),
+        ("Content-Type", content_type),
+    ] {
+        if let Ok(header) = Header::from_bytes(name.as_bytes(), value.as_bytes()) {
+            let _ = response.add_header(header);
+        }
+    }
+    let _ = request.respond(response);
+}
+
+fn content_type_of(path: &Path) -> &'static str {
+    match extension_of(path).as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        "jxl" => "image/jxl",
+        "heic" => "image/heic",
+        "zip" | "cbz" => "application/zip",
+        _ => "application/octet-stream",
+    }
+}
+
+/**
+ * Serves one file from a granted folder.
+ *
+ * Bytes rather than a `file://` URL on purpose: the webview refuses `file://`
+ * from an `http://` page, and the asset protocol would need its own scope
+ * configuration. Going through the bridge keeps the grant list in one place.
+ */
+fn reply_file(request: tiny_http::Request, path: &Path) {
+    if !under_granted_root(path) {
+        log_line(&format!("file reject {}", path.to_string_lossy()));
+        return reply_bytes(request, 403, b"{\"error\":\"outside\"}".to_vec(), "application/json");
+    }
+    match std::fs::read(path) {
+        Ok(bytes) => reply_bytes(request, 200, bytes, content_type_of(path)),
+        Err(error) => {
+            log_line(&format!("file read fail {} err={error}", path.to_string_lossy()));
+            reply_bytes(request, 404, b"{\"error\":\"not found\"}".to_vec(), "application/json")
+        }
+    }
+}
+
 fn percent_decode(input: &str) -> String {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -309,6 +642,13 @@ fn handle_request(mut request: tiny_http::Request) {
             log_line(&format!("js {line}"));
             reply(request, 200, "{\"ok\":true}".to_string())
         }
+        "/__yohaku/file" => {
+            let path = query_param(&url, "path").unwrap_or_default();
+            if path.is_empty() {
+                return reply_bytes(request, 400, b"{\"error\":\"no path\"}".to_vec(), "application/json");
+            }
+            reply_file(request, Path::new(&path))
+        }
         "/__yohaku/fetch" => {
             let mut body = String::new();
             let _ = request
@@ -385,11 +725,17 @@ fn main() {
     start_bridge();
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|_app| {
             tauri::async_runtime::spawn(startup_probe());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![yohaku_http, yohaku_log])
+        .invoke_handler(tauri::generate_handler![
+            yohaku_http,
+            yohaku_log,
+            yohaku_local_scan,
+            yohaku_local_roots
+        ])
         .run(tauri::generate_context!())
         .expect("failed to start Yohaku");
 }

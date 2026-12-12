@@ -12,6 +12,7 @@
     "core:window:allow-toggle-maximize",
     "core:window:allow-close",
     "core:window:allow-is-maximized",
-    "core:window:allow-is-decorated"
+    "core:window:allow-is-decorated",
+    "dialog:allow-open"
   ]
 }
