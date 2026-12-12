@@ -159,12 +159,11 @@ out/yohaku-site.ysrc        用户在图源设置里导入
 从**任何本地记录**跳出去（历史、追更、下载行、阅读器翻章）都必须带源的 id，否则会落到
 当前源的同号作品——另一个本子。
 
-> **疑似漏洞（未修）**：`srcParam('site')` 返回 `undefined`，而 `routeSource(undefined)`
-> 解析成**当前源**。站点源 id 正是 `site`，所以当用户切到别的源（或删掉站点源）后，
-> 站点下载过的章节/历史会以裸路由打开，落进当前源。
-> 现有检查 `offline-source-check.mjs` 用 `srcParam('site') === undefined` 把这个行为固化了。
-> 建议修法：`srcParam` 只对 `undefined` 返回裸 hash；把那条断言改成“任何有来源的记录都写 src”，
-> 然后补一条“删掉站点源后它的下载仍能打开”的 e2e。
+> **曾经的漏洞，已修（2026-12-12）**：`srcParam('site')` 过去返回 `undefined`，而
+> `routeSource(undefined)` 解析成**当前源**。站点源 id 正是 `site`，所以切到别的源后，
+> 站点下过的章节会以裸路由打开、落进当前源。现在任何有来源的记录都写 `src`，裸 hash 只表示
+> “这条 id 不属于任何源”。`offline-source-check` 用一条真点击复现过：旧行为落在 `#/reader/7`
+> 且 `pages=0`，现在落在 `#/reader/7?src=site` 并画出页面。
 
 ### 4.3 离线库
 
@@ -322,23 +321,19 @@ node scripts/checks/run.mjs --files=follows,download
    建议把 `hosts` 收进 `SiteProfile`，`manifest.json` 改成 `.in` 模板在打包时渲染。
    代价：本机 `site.ts`、`SITE_PROFILE_B64` 和 Windows workflow 的 pack 步骤要一起改，
    改完必须跑一次 Windows 打包验证 `.ysrc` 里确实是真实白名单。
-2. **`srcParam('site')` 会把站点记录路由到当前源**（见 4.2）。站点源被删或切走后，
-   它的下载/历史可能打不开。建议先补一条 e2e 复现，再改 `srcParam` 语义。
-3. **Android 上没有可用的默认源**。本地文件夹源只在桌面壳实现（`local-library.ts` 顶部注释），
+2. **Android 上没有可用的默认源**。本地文件夹源只在桌面壳实现（`local-library.ts` 顶部注释），
    Android 新装且没导入 `.ysrc`/OPDS 时首页是空的。产品上需要 SAF/媒体库，或者首装引导。
-4. **发布物不一致**：Windows 的 release 目录带 `yohaku-site.ysrc`，Android/Linux 不带。
+3. **发布物不一致**：Windows 的 release 目录带 `yohaku-site.ysrc`，Android/Linux 不带。
    用户要在手机上导入站点源，得自己从别处拿到 `.ysrc`。
-5. **README 两处与实现不符**：
-   - “选一个（或多个）目录”：本地源只有一个 `yohaku.localRoot`，是单目录；
-   - “CBZ/ZIP 压缩包都能读”：Rust 的 `yohaku_local_scan` 尚未列压缩包
-     （`ARCHIVE_EXTS` 还标着 `dead_code`），只有图片目录。
-6. **`UI-TODO.md` 是旧架构的评审**（2026-11-15，站点/账号还在应用层时写的）。
+4. **`UI-TODO.md` 是旧架构的评审**（2026-11-15，站点/账号还在应用层时写的）。
    两批“已完成”仍然有参考价值，但涉及账号/站点的条目要按“源能力”重读。
-7. **iOS 未接 CI**：`packages/app/package.json` 有 `ios:*` 脚本，没有 workflow，没验证。
-8. **真机回归缺失**：安卓返回键、后台恢复、Tauri 桥的日志路径，都只在无头 Edge 里验证过。
+5. **iOS 未接 CI**：`packages/app/package.json` 有 `ios:*` 脚本，没有 workflow，没验证。
+6. **真机回归缺失**：安卓返回键、后台恢复、Tauri 桥的日志路径，都只在无头 Edge 里验证过。
    上手后建议先在三台真机上走一遍“导入源 → 阅读 → 下载 → 断网”。
-9. **Electron 壳**只保留手动 workflow；如果确定不再需要，可以删掉 `packages/desktop` 和
+7. **Electron 壳**只保留手动 workflow；如果确定不再需要，可以删掉 `packages/desktop` 和
    `windows.yml`，减少一个要同步的壳。
+8. **本地源还不读压缩包**：Rust 的 `yohaku_local_scan` 只列图片目录，`ARCHIVE_EXTS` 与
+   `is_archive()` 仍是 `dead_code`。README 已按现状改写（2026-12-12），要支持 CBZ 得先把它接上。
 
 ---
 
@@ -360,10 +355,10 @@ node scripts/checks/run.mjs --files=follows,download
 
 | 文档 | 状态 | 说明 |
 |---|---|---|
-| `README.md` | 准 | 用户视角；第 8 节第 5 条列了两处 overclaim |
+| `README.md` | 准 | 用户视角 |
 | `SOURCE-FORMAT.md` | 准 | `.ysrc` 的公开格式，写新图源先看它 |
 | `examples/demo` | 准 | 最小脚本源，可直接打包导入 |
-| `UI-TODO.md` | 部分过期 | 11-15 的 UI 评审；按第 8 节第 6 条读 |
+| `UI-TODO.md` | 部分过期 | 11-15 的 UI 评审；按第 8 节第 4 条读 |
 | `.workbuddy/memory/` | 本机 | agent 的长期笔记，**gitignored**，clone 后没有 |
 | `HANDOVER.md` | 本文件 | 改架构时顺手更新第 4、8 节 |
 
