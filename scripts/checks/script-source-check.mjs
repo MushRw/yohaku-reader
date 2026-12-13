@@ -348,7 +348,39 @@ await until(`!!document.querySelector('.nav')`, 20000);
 /* --- 导入 ------------------------------------------------------- */
 await ev(`location.hash = '#/settings'`);
 await until(`document.body.textContent.includes('图源')`, 15000);
-check('图源设置里有「导入文件」', await ev(`[...document.querySelectorAll('button')].some((b) => b.textContent.includes('导入文件'))`), '');
+check(
+  '图源设置里有「导入 .ysrc」',
+  await ev(`[...document.querySelectorAll('button')].some((b) => b.textContent.includes('导入 .ysrc'))`),
+  '',
+);
+
+/* --- 拖入 ------------------------------------------------------- */
+/* Same install path as the picker, reached by dropping bytes on the window.
+   Worth its own assertion: the desktop shell only delivers this event when
+   Tauri is told not to intercept drops (`dragDropEnabled: false`), and nothing
+   else in the app exercises that setting. */
+const pkgB64 = readFileSync(PKG_PATH).toString('base64');
+await ev(`
+  (() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([new Uint8Array([0])], 'held.ysrc'));
+    window.dispatchEvent(new DragEvent('dragenter', { dataTransfer: dt, bubbles: true }));
+    return 'ok';
+  })()
+`);
+check('拖拽时给出提示', await until(`!!document.querySelector('.drop-hint')`, 5000), '');
+await ev(`
+  (() => {
+    const bytes = Uint8Array.from(atob('${pkgB64}'), (c) => c.charCodeAt(0));
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], 'dropped.ysrc', { type: 'application/octet-stream' }));
+    window.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    return 'ok';
+  })()
+`);
+check('拖入 .ysrc 即可安装', await until(`document.body.textContent.includes('演示脚本源')`, 15000), '');
+check('松手后提示消失', await until(`!document.querySelector('.drop-hint')`, 5000), '');
+
 const picked = await pickFile(PKG_PATH);
 check('文件选择器拿到 .ysrc', picked === 'ok', picked);
 const imported = await until(`document.body.textContent.includes('演示脚本源')`, 15000);
@@ -430,7 +462,7 @@ await shot('04b-after-reload');
 /* --- 越权主机被拒绝 --------------------------------------------- */
 await ev(`location.hash = '#/settings'`);
 await until(`document.body.textContent.includes('演示脚本源')`, 10000);
-await ev(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes('导入文件')).click()`);
+await ev(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes('导入 .ysrc')).click()`);
 await sleep(200);
 const pickedEvil = await pickFile(EVIL_PATH);
 check('越权包也能导入（manifest 本身合法）', pickedEvil === 'ok', pickedEvil);
@@ -466,7 +498,7 @@ await shot('05-blocked');
 async function importPackage(path, label) {
   await ev(`location.hash = '#/settings'`);
   await until(`document.body.textContent.includes('图源')`, 12000);
-  await ev(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes('导入文件')).click()`);
+  await ev(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes('导入 .ysrc')).click()`);
   await sleep(200);
   const picked = await pickFile(path);
   if (picked !== 'ok') return picked;

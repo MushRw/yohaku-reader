@@ -4684,6 +4684,30 @@ button.listfoot--error:active {
   animation: page-in var(--dur-2) var(--ease) both;
 }
 
+/* Shown while a package is held over the window. Fixed to the top so it reads
+   wherever the page is scrolled, and out of the pointer's way: a hint that
+   intercepts the drop it is describing is worse than no hint. */
+.drop-hint {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--bg-elev-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  transform: translateX(-50%);
+  pointer-events: none;
+  animation: page-in var(--dur-2) var(--ease) both;
+}
+
 /* ==========================================================================
    Desktop layout
    

@@ -93,9 +93,15 @@ export async function getPackage(id: string): Promise<StoredPackage | undefined>
   }
 }
 
-/** Parse a file the user picked, then store it. Throws `ManifestError`. */
-export async function installFile(file: File): Promise<StoredPackage> {
-  const buffer = await file.arrayBuffer();
+/**
+ * Parse a package's bytes and store it.
+ *
+ * The single path every entry point uses. A file picked from the system
+ * dialog, a file dropped on the window and a file handed over by the shell all
+ * arrive as bytes, so none of them can skip validation or disagree with the
+ * others about what "installed" means.
+ */
+export async function installBytes(buffer: ArrayBuffer): Promise<StoredPackage> {
   const parsed = await readSourcePackage(buffer);
   const record: StoredPackage = {
     id: parsed.manifest.id,
@@ -107,6 +113,11 @@ export async function installFile(file: File): Promise<StoredPackage> {
   };
   await transact('readwrite', (store) => store.put(record));
   return record;
+}
+
+/** Parse a file the user picked, then store it. Throws `ManifestError`. */
+export async function installFile(file: File): Promise<StoredPackage> {
+  return installBytes(await file.arrayBuffer());
 }
 
 export async function removePackage(id: string): Promise<void> {

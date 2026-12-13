@@ -114,12 +114,17 @@ export function SourceSection() {
         </button>
         <button className="section__more" onClick={() => fileInput.current?.click()}>
           <Icon name="import" size={13} strokeWidth={2} />
-          导入文件
+          导入 .ysrc
         </button>
+        {/* No `accept`: on Android the picker filters by MIME type, and a
+            `.ysrc` has no registered type — it arrives as
+            `application/octet-stream` and would be greyed out, leaving the
+            user unable to pick the one file they came for. The parser rejects
+            anything that is not a package with a sentence, which is a better
+            filter than a guess about the MIME type. */}
         <input
           ref={fileInput}
           type="file"
-          accept=".ysrc,application/zip"
           hidden
           onChange={(event) => void importFile(event.target.files?.[0])}
         />

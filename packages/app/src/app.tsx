@@ -9,6 +9,7 @@ import { DesktopFrame } from './components/DesktopFrame';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { isDesktopShell } from './lib/native-bridge';
 import { useApp } from './lib/store';
+import { useDropSource } from './lib/dropSource';
 import { recallScroll, rememberScroll } from './lib/scrollMemory';
 import { usePullToRefresh } from './lib/usePullToRefresh';
 import { useFollowBadge, useFollowSync } from './lib/follows';
@@ -60,6 +61,11 @@ function AppView() {
   const route = useRoute();
   const routeKey = routeToHash(route);
   const active = useActiveSource();
+
+  /* The drop target is the window, not a screen, so the listener lives here.
+     It installs through the same call as the settings button. */
+  const { toast } = useApp();
+  const dropping = useDropSource(toast);
 
   /* A tab the new source cannot serve is not a place to leave the user. The
      route survives a switch (the hash is theirs), so the switch is what has to
@@ -197,6 +203,12 @@ function AppView() {
   return (
     <div className={`app${showNav ? '' : ' app--no-nav'}`} ref={appRef}>
       <OfflineBanner />
+      {dropping ? (
+        <div className="drop-hint" role="status">
+          <Icon name="import" size={16} strokeWidth={2} />
+          松手导入 .ysrc 图源
+        </div>
+      ) : null}
       <div ref={attachBody} onScroll={onBodyScroll} className={`app__body ${fullBleed ? 'app__body--flush' : ''}`}>
         <PullPill />
         {/* Keyed by route so the fade-in also covers detail→detail navigation,
