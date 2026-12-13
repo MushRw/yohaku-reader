@@ -7,7 +7,7 @@
  * global settings page about the app rather than about one backend.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   LOCAL_SOURCE_ID,
   getSource,
@@ -68,14 +68,42 @@ export function SourceSettingsPage({ id }: { id: string }) {
 /**
  * 延迟分档：点和数字药丸共用一套阈值。
  *
- * 比原来的 600/1200 ms 宽一档：这几条线路跨境，正常工作的那条也要一两秒，
- * 按老阈值会把唯一能用的线画成红的，正好误导了要看这块的人。
+ * 档位按实测定：这几条线路跨境，直连时唯一能用的那条也要三秒上下。按
+ * 600/1200 的老阈值，它会被画成红的——正好把「唯一能用」说成「全不能用」。
  */
 function latencyTone(ms: number | null | undefined): 'ok' | 'mid' | 'bad' {
   if (ms === null || ms === undefined) return 'bad';
-  if (ms < 1200) return 'ok';
-  if (ms < 3000) return 'mid';
+  if (ms < 2500) return 'ok';
+  if (ms < 6000) return 'mid';
   return 'bad';
+}
+
+/**
+ * 一块等待的上限。
+ *
+ * The script side has its own budget, so this is only the last line of
+ * defence: without it a source that stops answering leaves the section on
+ * "测速中…" forever, which reads as "this screen is broken" rather than
+ * "this source is not answering".
+ */
+const LINES_BUDGET_MS = 20_000;
+
+function withTimeout<T>(work: Promise<T>, what: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${what}：${Math.round(LINES_BUDGET_MS / 1000)} 秒内没有回应`));
+    }, LINES_BUDGET_MS);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }
 
 /**
@@ -96,22 +124,35 @@ function LineSettings({ source }: { source: Source }) {
   const [probes, setProbes] = useState<Record<string, SourceLineProbe>>({});
   const [probing, setProbing] = useState(false);
   const [switching, setSwitching] = useState('');
+  const [failure, setFailure] = useState('');
+  /* 每次重测都换一个序号：晚到的旧结果不许覆盖新的那一轮。 */
+  const runRef = useRef(0);
 
   const measure = useCallback(async () => {
     if (!source.lines || !source.probeLines) return;
+    const run = ++runRef.current;
     setProbing(true);
+    setFailure('');
     try {
-      setLines(await source.lines());
-      const results = await source.probeLines();
+      const rows = await withTimeout(source.lines(), '读不到线路表');
+      if (run !== runRef.current) return;
+      setLines(rows);
+      const results = await withTimeout(source.probeLines(), '测速没有结束');
+      if (run !== runRef.current) return;
       const next: Record<string, SourceLineProbe> = {};
       for (const result of results) next[result.host] = result;
       setProbes(next);
+      /* 第一次可能只拿到兜底的三条：测速时表已经拉全了，这里换成真实的那份。 */
+      setLines(await withTimeout(source.lines(), '读不到线路表'));
     } catch (error) {
-      toast(error instanceof Error ? error.message : '读不到线路');
+      if (run !== runRef.current) return;
+      /* 原因写在区块里，不只丢一个 toast：这块空白正是「为什么加载不出来」
+         的答案，一闪而过的提示框承担不了它。 */
+      setFailure(error instanceof Error ? error.message : '读不到线路');
     } finally {
-      setProbing(false);
+      if (run === runRef.current) setProbing(false);
     }
-  }, [source, toast]);
+  }, [source]);
 
   useEffect(() => {
     void measure();
@@ -121,8 +162,8 @@ function LineSettings({ source }: { source: Source }) {
     if (!source.useLine || switching) return;
     setSwitching(host);
     try {
-      await source.useLine(host);
-      if (source.lines) setLines(await source.lines());
+      await withTimeout(source.useLine(host), '切换线路没有回应');
+      if (source.lines) setLines(await withTimeout(source.lines(), '读不到线路表'));
       toast(`已切到 ${host}`);
     } catch (error) {
       toast(error instanceof Error ? error.message : '切换失败');
@@ -146,10 +187,24 @@ function LineSettings({ source }: { source: Source }) {
       </div>
 
       <div className="rows">
-        {lines === null ? (
+        {failure ? (
+          <div className="row row--static">
+            <span className="dot dot--bad" />
+            <span className="row__label">
+              {failure}
+              <div className="row__sub">
+                图源可能被上一条请求占着（同一图源一次只处理一个调用），也可能是网络不通；点右上角重试。
+              </div>
+            </span>
+          </div>
+        ) : null}
+
+        {!failure && lines === null ? (
           <div className="row row--static">
             <span className="dot dot--mid" />
-            <span className="row__label muted">{probing ? '正在测速…' : '还没有读到线路'}</span>
+            <span className="row__label muted">
+              {probing ? '正在读取线路表…' : '还没有读到线路'}
+            </span>
           </div>
         ) : null}
 
@@ -163,8 +218,9 @@ function LineSettings({ source }: { source: Source }) {
         {(lines ?? []).map((line) => {
           const probe = probes[line.host];
           const ms = probe?.ms ?? null;
-          /* `note` 比数字重要：500 说明线路在，但它在拒绝这批请求。 */
-          const tone = probe?.note ? 'bad' : latencyTone(ms);
+          /* 三档：完全没响应是坏；有响应但带 note（HTTP 5xx）只是这个接口不
+             认它，画成黄而不是红——别的接口可能照常能用；其余按延迟分档。 */
+          const tone = probing && !probe ? 'mid' : ms === null ? 'bad' : probe.note ? 'mid' : latencyTone(ms);
           return (
             <button className="row" key={line.host} onClick={() => void choose(line.host)}>
               <span className={`dot dot--${tone}`} />
@@ -187,8 +243,8 @@ function LineSettings({ source }: { source: Source }) {
 
       <div className="small muted px mt-2">
         {worst
-          ? '现在没有一条能用的线路：延迟数字后面跟着 500 说明连得上但服务器拒绝，超时说明连不上。'
-          : '线路延迟越低越好。请求失败时会自动换线重试，也可以点一行手动换过去。'}
+          ? '现在没有一条线路连得上：超时说明这个地址完全没响应，换一个网络环境再试。'
+          : '线路延迟越低越好。后面跟着 HTTP 5xx 说明线通了但这个接口不认它，别的接口可能照常可用；请求失败时会自动换线重试，也可以点一行手动换过去。'}
       </div>
     </div>
   );

@@ -23,8 +23,21 @@
  *   now() / sleep(ms) / log(...)
  */
 
-/** 一条线路的测速上限：超过它就算「没响应」，不能让一行拖住整块。 */
-const PROBE_TIMEOUT_MS = 6000;
+/**
+ * 一条线路的测速上限：超过它就算「没响应」，不能让一行拖住整块。
+ *
+ * 8 秒不是随手取的：实测最快的那条线直连也要 3 秒上下，6 秒会把它和死线
+ * 混成一片「超时」——测速这块的全部意义就成了误导。
+ */
+const PROBE_TIMEOUT_MS = 8000;
+/**
+ * 拉线路表的上限，每条 bootstrap 地址各自算。
+ *
+ * 没有这个上限时，一条连不上的 CDN 地址会一直挂到宿主请求超时（20 秒），
+ * 两条就是 40 秒——已经超过脚本调用 30 秒的预算，整个图源会被判超时并
+ * 停用。设置页上看到的就是「测速中…」永远不结束，然后什么都打不开。
+ */
+const BOOTSTRAP_TIMEOUT_MS = 6000;
 const TOKEN_SALT = __TOKEN_SALT__;
 const CONTENT_SALTS = __CONTENT_SALTS__;
 const BOOTSTRAP_SALT = __BOOTSTRAP_SALT__;
@@ -100,36 +113,54 @@ async function loadLines() {
   if (state.lines) return state.lines;
   if (state.ready) return state.ready;
 
+  /* 一条地址：拉、解密、转成 { url, host, label }。失败就抛，交给下面挑。 */
+  function fromBootstrap(url) {
+    return (async function () {
+      /* 探测性质的请求一律 `silent` + 自带上限：地址拉不到是这个源自己的
+         事，不该让应用弹「当前离线」，也不该吃掉整块测速的时间预算。 */
+      const res = await Promise.race([
+        yohaku.http(url, { headers: { accept: '*/*' }, silent: true }),
+        yohaku.sleep(BOOTSTRAP_TIMEOUT_MS).then(function () {
+          return null;
+        }),
+      ]);
+      if (!res) throw new Error(BOOTSTRAP_TIMEOUT_MS / 1000 + ' 秒内没有响应');
+      if (res.status !== 200) throw new Error('bootstrap HTTP ' + res.status);
+      /* Not `text`: that name is the string helper below, and a local of the
+         same name would shadow it for the label lookup a few lines down. */
+      const body = String(res.body).trim();
+      const json = yohaku.crypto.aesEcbDecrypt(body, yohaku.crypto.md5(BOOTSTRAP_SALT));
+      const doc = JSON.parse(json);
+
+      const rows = [];
+      if (Array.isArray(doc.jm3_Server)) {
+        for (let n = 0; n < doc.jm3_Server.length; n++) {
+          const pair = doc.jm3_Server[n];
+          if (pair && pair[0]) rows.push({ url: absolute(pair[0]), label: text(pair[1]) });
+        }
+      }
+      if (rows.length === 0 && Array.isArray(doc.Server)) {
+        for (let n = 0; n < doc.Server.length; n++) rows.push({ url: absolute(doc.Server[n]) });
+      }
+      if (rows.length === 0) throw new Error('线路表为空');
+      return { rows: rows, imageHost: doc.img_host ? absolute(doc.img_host) : '' };
+    })();
+  }
+
   state.ready = (async function () {
+    /* 两条地址是同一份文件的镜像，并行发、谁先成功用谁：串行的话第一条不通
+       就要白等一整个上限，而现实中经常一条通一条不通。 */
+    const attempts = BOOTSTRAP_URLS.map(fromBootstrap);
     let lastError = null;
-    for (let i = 0; i < BOOTSTRAP_URLS.length; i++) {
+    for (let i = 0; i < attempts.length; i++) {
       try {
-        const res = await yohaku.http(BOOTSTRAP_URLS[i], { headers: { accept: '*/*' } });
-        if (res.status !== 200) throw new Error('bootstrap HTTP ' + res.status);
-        /* Not `text`: that name is the string helper below, and a local of the
-           same name would shadow it for the label lookup two lines down. */
-        const body = String(res.body).trim();
-        const json = yohaku.crypto.aesEcbDecrypt(body, yohaku.crypto.md5(BOOTSTRAP_SALT));
-        const doc = JSON.parse(json);
-
-        const lines = [];
-        if (Array.isArray(doc.jm3_Server)) {
-          for (let n = 0; n < doc.jm3_Server.length; n++) {
-            const pair = doc.jm3_Server[n];
-            if (pair && pair[0]) lines.push({ url: absolute(pair[0]), label: text(pair[1]) });
-          }
-        }
-        if (lines.length === 0 && Array.isArray(doc.Server)) {
-          for (let n = 0; n < doc.Server.length; n++) lines.push({ url: absolute(doc.Server[n]) });
-        }
-        if (lines.length === 0) throw new Error('线路表为空');
-
-        state.lines = lines.map(function (line) {
+        const got = await attempts[i];
+        state.lines = got.rows.map(function (line) {
           return { url: line.url, host: bareHost(line.url), label: line.label || '' };
         });
         state.index = preferredIndex(state.lines);
-        if (doc.img_host) state.imageHost = absolute(doc.img_host);
-        yohaku.log('线路 ' + lines.length + ' 条，图片主机 ' + (state.imageHost || '未知'));
+        state.imageHost = got.imageHost;
+        yohaku.log('线路 ' + state.lines.length + ' 条，图片主机 ' + (state.imageHost || '未知'));
         return state.lines;
       } catch (error) {
         lastError = error;
@@ -351,7 +382,13 @@ function pageOf(items, page) {
    * bootstrap；设置页打开时正好顺手把它加载了，后面的请求就不用再等。
    */
   async lines() {
-    const rows = await loadLines();
+    /* 表还没拉到时先交兜底，别让设置页为了一次 bootstrap 干等：兜底那三条
+       也是真线路，测速一样能量。真实表在后台补，页面下次刷新就换成它。 */
+    if (!state.lines) loadLines().catch(function () {});
+    const rows = state.lines || FALLBACK_LINES.map(function (host) {
+      const url = absolute(host);
+      return { url: url, host: bareHost(url), label: '' };
+    });
     const out = [];
     for (let i = 0; i < rows.length; i++) {
       out.push({ host: rows[i].host, label: rows[i].label, current: i === state.index });
@@ -396,7 +433,9 @@ function pageOf(items, page) {
             }
             const ms = Math.round(yohaku.now() - started);
             if (res.status < 200 || res.status >= 300) {
-              return { host: line.host, ms: ms, note: 'HTTP ' + res.status };
+              /* 有响应就说明线路是通的；5xx 往往是这条线不认这个接口
+                 （实测有的线 `/setting` 200、`/latest` 500，反过来也有）。 */
+              return { host: line.host, ms: ms, note: 'HTTP ' + res.status + '（接口拒绝）' };
             }
             return { host: line.host, ms: ms };
           } catch (error) {
