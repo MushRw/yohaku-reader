@@ -151,13 +151,15 @@ export function createScriptHost(sourceId: string): ScriptHost {
           scriptLog(sourceId, `${request.method} ${request.url} → ${response.status}`);
         }
         /* The source reached something: whatever was wrong about the network
-           is over. `store.tsx` turns this into the offline banner. */
-        window.dispatchEvent(new Event('yohaku:online'));
+           is over. `store.tsx` turns this into the offline banner. A `silent`
+           request (a line probe) says nothing either way — the source expected
+           some of them to fail. */
+        if (!request.silent) window.dispatchEvent(new Event('yohaku:online'));
         return { status: response.status, headers, body };
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         scriptLog(sourceId, `${request.method} ${request.url} failed: ${message}`);
-        window.dispatchEvent(new Event('yohaku:offline'));
+        if (!request.silent) window.dispatchEvent(new Event('yohaku:offline'));
         throw error;
       } finally {
         clearTimeout(timer);

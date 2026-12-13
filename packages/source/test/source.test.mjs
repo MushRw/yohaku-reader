@@ -139,6 +139,9 @@ check('the built-in source claims everything it has', s.caps, {
   promote: true,
   hotTags: true,
   account: true,
+  /* The line list lives in the script source: the built-in one has a single
+     address baked in at build time. */
+  lines: false,
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

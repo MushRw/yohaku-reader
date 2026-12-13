@@ -13,6 +13,7 @@
     "popular": true,
     "promote": true,
     "categories": true,
-    "account": true
+    "account": true,
+    "lines": true
   }
 }

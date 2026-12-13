@@ -275,13 +275,9 @@ await evalJs(`location.hash = '#/settings'`);
 await waitFor("document.body.textContent.includes('图源')", 15000);
 const picked = await pickFile(PACKAGE);
 await waitFor("document.body.textContent.includes('桌面测试源')", 15000);
-await evalJs(`
-  (() => {
-    const row = [...document.querySelectorAll('.row')].find((r) => r.textContent.includes('桌面测试源'));
-    [...row.querySelectorAll('button')].find((b) => b.textContent.includes('切换')).click();
-  })()
-`);
-await sleep(600);
+/* 导入即切源：不再需要点「切换」，只等它落定。 */
+await waitFor("localStorage.getItem('yohaku.activeSource') === 'wintest'", 8000);
+await sleep(400);
 await evalJs(`location.hash = '#/'`);
 
 await check('首页出卡片（来自导入的源）', async () => {

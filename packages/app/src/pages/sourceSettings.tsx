@@ -7,8 +7,15 @@
  * global settings page about the app rather than about one backend.
  */
 
-import { useEffect, useState } from 'react';
-import { LOCAL_SOURCE_ID, getSource, type Source, type SourceAccount } from '@yohaku/source';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  LOCAL_SOURCE_ID,
+  getSource,
+  type Source,
+  type SourceAccount,
+  type SourceLine,
+  type SourceLineProbe,
+} from '@yohaku/source';
 import { Icon, StateView } from '../components/ui';
 import { useApp } from '../lib/store';
 import { goBack, navigate } from '../lib/router';
@@ -39,8 +46,9 @@ export function SourceSettingsPage({ id }: { id: string }) {
     <>
       <SourceBar title={source.name} />
       {source.id === LOCAL_SOURCE_ID ? <LocalFolderSettings /> : null}
+      {source.caps.lines ? <LineSettings source={source} /> : null}
       {hasAccount(source) ? <AccountSettings source={source} /> : null}
-      {source.id !== LOCAL_SOURCE_ID && !hasAccount(source) ? (
+      {source.id !== LOCAL_SOURCE_ID && !hasAccount(source) && !source.caps.lines ? (
         <div className="section">
           <div className="rows">
             <div className="row row--static">
@@ -54,6 +62,135 @@ export function SourceSettingsPage({ id }: { id: string }) {
         </div>
       ) : null}
     </>
+  );
+}
+
+/**
+ * 延迟分档：点和数字药丸共用一套阈值。
+ *
+ * 比原来的 600/1200 ms 宽一档：这几条线路跨境，正常工作的那条也要一两秒，
+ * 按老阈值会把唯一能用的线画成红的，正好误导了要看这块的人。
+ */
+function latencyTone(ms: number | null | undefined): 'ok' | 'mid' | 'bad' {
+  if (ms === null || ms === undefined) return 'bad';
+  if (ms < 1200) return 'ok';
+  if (ms < 3000) return 'mid';
+  return 'bad';
+}
+
+/**
+ * 这个图源能用哪几个地址，各自多快，以及现在用的是哪一个。
+ *
+ * The lines belong to the source, not to the app: a script knows which
+ * domains the site answers on, and a source with a single address has nothing
+ * to show. That is why this block is keyed on `caps.lines` and drawn here,
+ * on the source's own page, instead of in the app's settings.
+ *
+ * It measures on open. A list of hosts without numbers would answer the
+ * question "why does this not load" with "here are some domains", which is not
+ * an answer; the failing status ("HTTP 500") is the useful part.
+ */
+function LineSettings({ source }: { source: Source }) {
+  const { toast } = useApp();
+  const [lines, setLines] = useState<SourceLine[] | null>(null);
+  const [probes, setProbes] = useState<Record<string, SourceLineProbe>>({});
+  const [probing, setProbing] = useState(false);
+  const [switching, setSwitching] = useState('');
+
+  const measure = useCallback(async () => {
+    if (!source.lines || !source.probeLines) return;
+    setProbing(true);
+    try {
+      setLines(await source.lines());
+      const results = await source.probeLines();
+      const next: Record<string, SourceLineProbe> = {};
+      for (const result of results) next[result.host] = result;
+      setProbes(next);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '读不到线路');
+    } finally {
+      setProbing(false);
+    }
+  }, [source, toast]);
+
+  useEffect(() => {
+    void measure();
+  }, [measure]);
+
+  const choose = async (host: string) => {
+    if (!source.useLine || switching) return;
+    setSwitching(host);
+    try {
+      await source.useLine(host);
+      if (source.lines) setLines(await source.lines());
+      toast(`已切到 ${host}`);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '切换失败');
+    } finally {
+      setSwitching('');
+    }
+  };
+
+  const worst = lines && lines.length > 0 && lines.every((line) => {
+    const probe = probes[line.host];
+    return probe && probe.ms === null;
+  });
+
+  return (
+    <div className="section">
+      <div className="section__head">
+        <div className="section__title">网络线路</div>
+        <button className="section__more" onClick={() => void measure()} disabled={probing}>
+          {probing ? '测速中…' : '重新测速'}
+        </button>
+      </div>
+
+      <div className="rows">
+        {lines === null ? (
+          <div className="row row--static">
+            <span className="dot dot--mid" />
+            <span className="row__label muted">{probing ? '正在测速…' : '还没有读到线路'}</span>
+          </div>
+        ) : null}
+
+        {lines !== null && lines.length === 0 ? (
+          <div className="row row--static">
+            <span className="dot dot--bad" />
+            <span className="row__label muted">这个图源没有报告任何线路</span>
+          </div>
+        ) : null}
+
+        {(lines ?? []).map((line) => {
+          const probe = probes[line.host];
+          const ms = probe?.ms ?? null;
+          /* `note` 比数字重要：500 说明线路在，但它在拒绝这批请求。 */
+          const tone = probe?.note ? 'bad' : latencyTone(ms);
+          return (
+            <button className="row" key={line.host} onClick={() => void choose(line.host)}>
+              <span className={`dot dot--${tone}`} />
+              <span className="row__label">
+                {line.label || line.host}
+                <div className="row__sub">
+                  {line.host}
+                  {probe?.note ? ` · ${probe.note}` : ''}
+                </div>
+              </span>
+              <span className={`latency latency--${tone}`}>
+                {probing && !probe ? '…' : ms === null ? '超时' : `${Math.round(ms)} ms`}
+              </span>
+              {/* 给勾留一列，每行的数字才会有同一条右边。 */}
+              {line.current ? <Icon name="check" size={18} /> : <span className="row__slot" />}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="small muted px mt-2">
+        {worst
+          ? '现在没有一条能用的线路：延迟数字后面跟着 500 说明连得上但服务器拒绝，超时说明连不上。'
+          : '线路延迟越低越好。请求失败时会自动换线重试，也可以点一行手动换过去。'}
+      </div>
+    </div>
   );
 }
 

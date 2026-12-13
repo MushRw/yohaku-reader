@@ -268,14 +268,13 @@ check('文件选择器拿到 .ysrc', picked === 'ok', picked);
 const added = await until(`document.body.textContent.includes('下载测试源')`, 15000);
 check('导入后出现在图源列表', added);
 
-await ev(`
-  (() => {
-    const row = [...document.querySelectorAll('.row')].find((r) => r.textContent.includes('下载测试源'));
-    const btn = [...row.querySelectorAll('button')].find((b) => b.textContent.includes('切换'));
-    btn.click();
-  })()
-`);
-await sleep(500);
+/* 导入即切源，这里只等它落定。 */
+check(
+  '导入即切到下载测试源',
+  await until(`localStorage.getItem('yohaku.activeSource') === 'dltest'`, 8000),
+  await ev(`localStorage.getItem('yohaku.activeSource')`),
+);
+await sleep(400);
 
 /* 首页的卡片就是这个源的最新列表。 */
 await ev(`location.hash = '#/'`);

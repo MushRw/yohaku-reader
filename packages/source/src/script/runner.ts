@@ -48,6 +48,14 @@ export interface ScriptRequest {
   form?: Record<string, string>;
   /** Response body should come back base64-encoded instead of as text. */
   binary: boolean;
+  /**
+   * Do not count this request as evidence about the connection.
+   *
+   * A source that measures its own lines fires requests it expects to fail; if
+   * those fed the app's online/offline signal, checking a dead line would put
+   * "you are offline" over a working library.
+   */
+  silent?: boolean;
 }
 
 export interface ScriptResponse {
@@ -383,6 +391,7 @@ export class ScriptSandbox {
               body: init.body,
               form: init.form,
               binary: init.binary === true,
+              silent: init.silent === true,
             });
             return JSON.stringify(response);
           });
@@ -455,6 +464,7 @@ export class ScriptSandbox {
     body?: string;
     form?: Record<string, string>;
     binary?: boolean;
+    silent?: boolean;
   } {
     if (!handle) return {};
     const text = this.ctx.getString(handle);
@@ -483,6 +493,7 @@ export class ScriptSandbox {
         body: typeof record.body === 'string' ? record.body : undefined,
         form: Object.keys(form).length > 0 ? form : undefined,
         binary: record.binary === true,
+        silent: record.silent === true,
       };
     } catch {
       return {};

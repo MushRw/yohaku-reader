@@ -34,6 +34,8 @@ import type {
   Source,
   SourceAccount,
   SourceCaps,
+  SourceLine,
+  SourceLineProbe,
   SourcedChapter,
   SourcedDetail,
   SourcedSummary,
@@ -355,6 +357,76 @@ export class ScriptSource implements Source {
   hotTags(): Promise<string[]> {
     if (!this.caps.hotTags) this.unsupported('hotTags');
     return this.invoke('hotTags', []);
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Lines                                                            */
+  /* ---------------------------------------------------------------- */
+
+  /**
+   * The hosts the script says it can use.
+   *
+   * A script that advertises `lines` but has not exported `lines()` answers
+   * with an empty list rather than throwing: the settings screen then says
+   * "this source reports no lines" instead of failing to open.
+   */
+  async lines(): Promise<SourceLine[]> {
+    if (!this.caps.lines) return [];
+    if (!(await this.hasMethod('lines'))) return [];
+    const raw = await this.invoke<unknown>('lines', []);
+    if (!Array.isArray(raw)) return [];
+    const out: SourceLine[] = [];
+    for (const entry of raw) {
+      if (!entry || typeof entry !== 'object') continue;
+      const record = entry as { host?: unknown; label?: unknown; current?: unknown };
+      const host = typeof record.host === 'string' ? record.host.trim() : '';
+      if (!host) continue;
+      out.push({
+        host,
+        label: typeof record.label === 'string' && record.label.trim() ? record.label.trim() : undefined,
+        current: record.current === true,
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Time every line in one go.
+   *
+   * The probe failing is an answer, not an error: the row needs to say "timed
+   * out", and a rejected promise here would make the whole pass give up on the
+   * first dead line.
+   */
+  async probeLines(): Promise<SourceLineProbe[]> {
+    if (!this.caps.lines || !(await this.hasMethod('probeLines'))) return [];
+    let raw: unknown;
+    try {
+      raw = await this.invoke<unknown>('probeLines', []);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '测速失败';
+      /* Attribute the failure to the lines we know about, so the screen can
+         still draw rows with a reason instead of an empty section. */
+      const lines = await this.lines();
+      return lines.map((line) => ({ host: line.host, ms: null, note: message }));
+    }
+    if (!Array.isArray(raw)) return [];
+    const out: SourceLineProbe[] = [];
+    for (const entry of raw) {
+      if (!entry || typeof entry !== 'object') continue;
+      const record = entry as { host?: unknown; ms?: unknown; note?: unknown };
+      const host = typeof record.host === 'string' ? record.host.trim() : '';
+      if (!host) continue;
+      const ms = typeof record.ms === 'number' && Number.isFinite(record.ms) ? record.ms : null;
+      const note = typeof record.note === 'string' && record.note.trim() ? record.note.trim() : undefined;
+      out.push({ host, ms, note });
+    }
+    return out;
+  }
+
+  async useLine(host: string): Promise<void> {
+    if (!this.caps.lines) this.unsupported('useLine');
+    if (!(await this.hasMethod('useLine'))) return;
+    await this.invoke('useLine', [host]);
   }
 
   /* ---------------------------------------------------------------- */

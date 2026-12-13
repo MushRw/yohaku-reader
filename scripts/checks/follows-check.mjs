@@ -265,13 +265,13 @@ await until(`document.body.textContent.includes('图源')`, 15000);
 const picked = await pickFile(PACKAGE);
 check('文件选择器拿到 .ysrc', picked === 'ok', picked);
 check('导入后出现在图源列表', await until(`document.body.textContent.includes('追更测试源')`, 15000));
-await ev(`
-  (() => {
-    const row = [...document.querySelectorAll('.row')].find((r) => r.textContent.includes('追更测试源'));
-    [...row.querySelectorAll('button')].find((b) => b.textContent.includes('切换')).click();
-  })()
-`);
-await sleep(600);
+/* 导入本身就切过去了；下面的提前断言一下，顺带证明这条行为没坏。 */
+check(
+  '导入即切到追更测试源',
+  await until(`localStorage.getItem('yohaku.activeSource') === 'followtest'`, 8000),
+  await ev(`localStorage.getItem('yohaku.activeSource')`),
+);
+await sleep(400);
 
 /* 1. 只浏览详情，不该追更 */
 await ev(`location.hash = '#/'`);

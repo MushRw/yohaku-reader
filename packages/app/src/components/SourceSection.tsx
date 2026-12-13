@@ -22,6 +22,7 @@ import {
   removeStoredSource,
 } from '../lib/sources';
 import {
+  activateImportedSource,
   activeSourceId,
   enabledSources,
   knownSources,
@@ -88,7 +89,8 @@ export function SourceSection() {
     if (!file) return;
     try {
       const row = await installScriptSource(file);
-      toast(`已导入 ${row.manifest.name}`);
+      activateImportedSource(row.id);
+      toast(`已导入并切到 ${row.manifest.name}`);
     } catch (error) {
       toast(error instanceof Error ? error.message : '这个文件读不了');
     } finally {

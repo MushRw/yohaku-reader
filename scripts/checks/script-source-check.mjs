@@ -105,6 +105,36 @@ const MAIN_JS = `
   cover(item) {
     return ['${BASE}/cover/' + item.id + '.png'];
   },
+  /* 线路是源自己的事：这两条「线」都在本机服务上，一条正常一条 500，
+     正好覆盖设置页要区分的两种情况。 */
+  async lines() {
+    const current = yohaku.store.get('line') || 'ok.line';
+    return [
+      { host: 'ok.line', label: '快线', current: current === 'ok.line' },
+      { host: 'bad.line', label: '五百线', current: current === 'bad.line' },
+    ];
+  },
+  async probeLines() {
+    const rows = [
+      { host: 'ok.line', path: '/line-ok/setting' },
+      { host: 'bad.line', path: '/line-bad/setting' },
+    ];
+    const out = [];
+    for (const row of rows) {
+      const started = yohaku.now();
+      const res = await yohaku.http('${BASE}' + row.path);
+      const ms = Math.round(yohaku.now() - started);
+      out.push(
+        res.status >= 200 && res.status < 300
+          ? { host: row.host, ms: ms }
+          : { host: row.host, ms: ms, note: 'HTTP ' + res.status },
+      );
+    }
+    return out;
+  },
+  async useLine(host) {
+    yohaku.store.set('line', host);
+  },
 });
 `;
 
@@ -114,7 +144,7 @@ const MANIFEST = {
   name: '演示脚本源',
   version: '0.1.0',
   hosts: ['127.0.0.1'],
-  caps: { latest: true },
+  caps: { latest: true, lines: true },
 };
 
 const PACKAGE = makeZip([
@@ -138,7 +168,10 @@ const EVIL_PATH = join(OUT, 'evil.ysrc');
 writeFileSync(
   EVIL_PATH,
   makeZip([
-    { name: 'manifest.json', data: JSON.stringify({ ...MANIFEST, id: 'evil', name: '越权源' }) },
+    {
+      name: 'manifest.json',
+      data: JSON.stringify({ ...MANIFEST, id: 'evil', name: '越权源', caps: { latest: true } }),
+    },
     { name: 'main.js', data: EVIL_JS },
   ]),
 );
@@ -229,6 +262,14 @@ const server = createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(value));
   };
+  /* 线路测速用：一条立刻回答，一条回答 500 —— 设置页要把这两种画成不同的
+     样子（一个有毫秒数，一个带 HTTP 500），否则测速等于没测。 */
+  if (url === '/line-ok/setting') return json({ code: 200, data: '' });
+  if (url === '/line-bad/setting') {
+    res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' });
+    res.end('{}');
+    return;
+  }
   if (url === '/api/feed') return json(FEED);
   if (url === '/api/album/1') return json(ALBUM);
   if (url === '/api/chapters/1') return json(CHAPTERS);
@@ -381,6 +422,10 @@ await ev(`
 check('拖入 .ysrc 即可安装', await until(`document.body.textContent.includes('演示脚本源')`, 15000), '');
 check('松手后提示消失', await until(`!document.querySelector('.drop-hint')`, 5000), '');
 
+/* 拖入后应用自己跳到了首页（那是「导入生效」的可见证据），所以选择器这
+   一段要先把设置页打开，否则页面上根本没有那个 input。 */
+await ev(`location.hash = '#/settings'`);
+await until(`document.body.textContent.includes('导入 .ysrc')`, 12000);
 const picked = await pickFile(PKG_PATH);
 check('文件选择器拿到 .ysrc', picked === 'ok', picked);
 const imported = await until(`document.body.textContent.includes('演示脚本源')`, 15000);
@@ -394,18 +439,56 @@ const kindLabel = await ev(`
 check('类型标为脚本', kindLabel.includes('脚本'), `row=${kindLabel.trim().slice(0, 60)}`);
 await shot('01-settings-imported');
 
-/* --- 切过去 ----------------------------------------------------- */
-await ev(`
-  (() => {
-    const row = [...document.querySelectorAll('.row')].find((r) => r.textContent.includes('演示脚本源'));
-    const btn = [...row.querySelectorAll('button')].find((b) => b.textContent.includes('切换'));
-    btn.click();
-  })()
-`);
+/* --- 切过去（导入本身就切了） ------------------------------------ */
+/* 导入后不切源的话，首页还画着上一个源的内容，看起来就像「导入没生效」。 */
 const switched = await until(`localStorage.getItem('yohaku.activeSource') === 'demo'`, 8000);
-check('切换到脚本源', switched, `active=${await ev(`localStorage.getItem('yohaku.activeSource')`)}`);
+check('导入即切到脚本源', switched, `active=${await ev(`localStorage.getItem('yohaku.activeSource')`)}`);
 const tabs = await ev(`[...document.querySelectorAll('.nav__label')].map((n) => n.textContent).join(',')`);
 check('导航按 caps 收缩', tabs === '首页,书架,设置', `tabs=${tabs}`);
+
+/* --- 图源设置：线路与测速 --------------------------------------- */
+/* 线路是图源的财产，所以这块长在图源自己的设置页上。测速要真的量：一条
+   200 的线给毫秒数，一条 500 的线给「超时以外的坏答案」，两者不能画成一样。 */
+await ev(`location.hash = '#/source/demo/settings'`);
+const lineSection = await until(`document.body.textContent.includes('网络线路')`, 15000);
+check('图源设置里有「网络线路」', lineSection, '');
+/* 打开就测速，数字要等回来；等「…」消失再读行，否则读到的是占位符。 */
+await until(`document.querySelectorAll('.latency--ok').length >= 1`, 12000);
+await sleep(300);
+const lineRows = await ev(`
+  [...document.querySelectorAll('.row')]
+    .filter((r) => r.textContent.includes('快线') || r.textContent.includes('五百线'))
+    .map((r) => r.textContent.replace(/\\s+/g, ' ').trim())
+`);
+check('两条线路都列出来', lineRows.length === 2, `rows=${JSON.stringify(lineRows).slice(0, 140)}`);
+check(
+  '好线路给出毫秒数',
+  /\d+ ms/.test(lineRows.join(' ')) &&
+    (await ev(`document.querySelectorAll('.latency--ok').length`)) >= 1,
+  '',
+);
+check(
+  '500 的线路标出原因',
+  lineRows.join(' ').includes('HTTP 500'),
+  `rows=${JSON.stringify(lineRows).slice(0, 140)}`,
+);
+await shot('02a-lines');
+
+/* 点一行就是换过去：这个源把选择写进自己的 store，页面回头再读一次列表，
+   勾应该跟着动。 */
+await ev(`
+  (() => {
+    const row = [...document.querySelectorAll('.row')].find((r) => r.textContent.includes('五百线'));
+    row.click();
+    return 'ok';
+  })()
+`);
+const lineSwitched = await until(
+  `[...document.querySelectorAll('.row')].some((r) => r.textContent.includes('五百线') && !!r.querySelector('svg'))`,
+  8000,
+);
+check('点一行就切过去（勾跟着走）', lineSwitched, `ticks=${await ev(`document.querySelectorAll('.row svg').length`)}`);
+await shot('02b-line-switched');
 
 /* --- 首页：数据来自沙箱 ----------------------------------------- */
 await ev(`location.hash = '#/'`);
@@ -469,13 +552,6 @@ check('越权包也能导入（manifest 本身合法）', pickedEvil === 'ok', p
 const evilRow = await until(`document.body.textContent.includes('越权源')`, 12000);
 check('越权源出现在列表', evilRow, '');
 
-await ev(`
-  (() => {
-    const row = [...document.querySelectorAll('.row')].find((r) => r.textContent.includes('越权源'));
-    const btn = [...row.querySelectorAll('button')].find((b) => b.textContent.includes('切换'));
-    btn.click();
-  })()
-`);
 await until(`localStorage.getItem('yohaku.activeSource') === 'evil'`, 8000);
 await ev(`location.hash = '#/'`);
 await sleep(2500);
@@ -506,14 +582,18 @@ async function importPackage(path, label) {
   return 'ok';
 }
 
+/* 导入就会切过去，所以这里通常什么都不用点；保留点击是为了「切回来」那种
+   情况（上一个包导入后 active 已经不是它了）。 */
 async function switchTo(id, label) {
   await ev(`location.hash = '#/settings'`);
   await until(`document.body.textContent.includes('${label}')`, 12000);
+  if (await ev(`localStorage.getItem('yohaku.activeSource') === '${id}'`)) return true;
   await ev(`
     (() => {
       const row = [...document.querySelectorAll('.row')].find((r) => r.textContent.includes('${label}'));
       const btn = [...row.querySelectorAll('button')].find((b) => b.textContent.includes('切换'));
-      btn.click();
+      if (btn) btn.click();
+      return 'ok';
     })()
   `);
   return until(`localStorage.getItem('yohaku.activeSource') === '${id}'`, 8000);

@@ -57,6 +57,7 @@ const CAPS: SourceCaps = {
   promote: false,
   hotTags: false,
   account: false,
+  lines: false,
 };
 
 /* ------------------------------------------------------------------ */

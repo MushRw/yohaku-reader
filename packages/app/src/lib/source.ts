@@ -51,6 +51,7 @@ const GONE_CAPS: SourceCaps = {
   promote: false,
   hotTags: false,
   account: false,
+  lines: false,
 };
 
 /** Which stand-ins are stand-ins; the interface has no room for a flag. */

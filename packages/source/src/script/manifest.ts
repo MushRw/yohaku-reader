@@ -71,6 +71,7 @@ const CAP_KEYS: Array<keyof SourceCaps> = [
   'promote',
   'hotTags',
   'account',
+  'lines',
 ];
 
 /** Every capability off, ready to be selectively turned on. */
@@ -85,6 +86,7 @@ export function noCaps(): SourceCaps {
     promote: false,
     hotTags: false,
     account: false,
+    lines: false,
   };
 }
 

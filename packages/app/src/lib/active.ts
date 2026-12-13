@@ -50,6 +50,7 @@ const NO_CAPS: SourceCaps = {
   promote: false,
   hotTags: false,
   account: false,
+  lines: false,
 };
 
 /**
@@ -155,6 +156,25 @@ export function setActiveSource(id: string): void {
   if (!getSource(id)) return;
   writeString(ACTIVE_KEY, id);
   window.dispatchEvent(new Event('yohaku:active'));
+}
+
+/**
+ * Point the app at a source that has just been added.
+ *
+ * An imported `.ysrc` is almost by definition what the reader wants to browse
+ * next. Leaving the previous source selected makes the home screen show
+ * whatever it showed before, which reads as "the import did nothing" — and
+ * when the previous one is the local shelf with no folder chosen, as "it will
+ * not load".
+ *
+ * Switching it on first is not redundant: the id is written to `ACTIVE_KEY`
+ * either way, but `activeSourceId` ignores a disabled source, so without this
+ * the choice would be recorded and then quietly overruled by the fallback.
+ */
+export function activateImportedSource(id: string): void {
+  if (!getSource(id)) return;
+  setSourceEnabled(id, true);
+  setActiveSource(id);
 }
 
 /**

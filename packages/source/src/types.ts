@@ -60,6 +60,15 @@ export interface SourceCaps {
   /** Trending keywords. */
   hotTags: boolean;
   /**
+   * Interchangeable API hosts, with latency and a way to pick one.
+   *
+   * A site that answers on several domains — and gets blocked on some of them
+   * — is the case this exists for. The lines belong to the *source*: the app
+   * has no idea which hosts a backend can be reached on, and a source with one
+   * address simply leaves this off.
+   */
+  lines: boolean;
+  /**
    * A signed-in account: `account`, `signIn`, `signOut` and `favorites`.
    *
    * Only a site with member accounts can answer these, and only that site
@@ -82,6 +91,38 @@ export interface SourceAccount {
   name: string;
   /** Optional second line (uid, email, membership level). */
   detail?: string;
+}
+
+/**
+ * One of a source's interchangeable hosts.
+ *
+ * `host` is the bare hostname (no scheme) because that is what the source
+ * switches on and what the settings row prints underneath the label.
+ */
+export interface SourceLine {
+  host: string;
+  /** What the source calls it ("線路1"); the host is shown if this is absent. */
+  label?: string;
+  /** Whether requests are going here right now. */
+  current: boolean;
+}
+
+/**
+ * What one line answered.
+ *
+ * `ms` is the round trip of a real, cheap request to that host; `null` means
+ * it did not answer at all. `note` carries the reason when the host answered
+ * but with something unhappy ("HTTP 500") — a line that says 500 in 80 ms is
+ * not the same as a line that is unreachable, and the settings row should not
+ * paint them the same colour.
+ */
+export interface SourceLineProbe {
+  /** The line this measures; matches `SourceLine.host`. */
+  host: string;
+  /** Round trip in ms; `null` when nothing came back at all. */
+  ms: number | null;
+  /** Why the line is unhappy even though it answered ("HTTP 500"). */
+  note?: string;
 }
 
 /**
@@ -196,6 +237,21 @@ export interface Source {
   promote?(): Promise<PromoteSection[]>;
   promoteList?(id: string, page?: number): Promise<SourcedSummary[]>;
   hotTags?(): Promise<string[]>;
+
+  /* ---- lines ------------------------------------------------------ */
+
+  /** The hosts this source can answer on, and which one it is using. */
+  lines?(): Promise<SourceLine[]>;
+  /**
+   * Measure every line at once.
+   *
+   * One call rather than one per host: the source decides whether that is
+   * concurrent (a script can fire all of them and await together) or serial,
+   * and a dead line then costs one timeout in the whole pass, not one per row.
+   */
+  probeLines?(): Promise<SourceLineProbe[]>;
+  /** Send requests to `host` from now on, and remember the choice. */
+  useLine?(host: string): Promise<void>;
 
   /* ---- account ---------------------------------------------------- */
 
