@@ -285,6 +285,16 @@ export class ScriptSource implements Source {
     const cached = this.covers.get(String(item.id));
     if (cached) return cached;
 
+    /* 绝对地址本身就是答案：源在给列表时就说清楚了文件在哪。为了它再
+       过一趟 VM，代价是每张卡一次排队调用——一屏八十张，封面就会一张一张
+       慢慢浮出来，看起来像坏了。 */
+    const given = typeof item.image === 'string' ? item.image.trim() : '';
+    if (/^https?:\/\//i.test(given) && hostAllowed(given, this.imageHosts)) {
+      const list = [given];
+      this.covers.set(String(item.id), list);
+      return list;
+    }
+
     void this.serial(async () => {
       const sandbox = await this.boot();
       const raw = (await sandbox.call('cover', [item, slot ?? 0])) as unknown;
@@ -293,7 +303,10 @@ export class ScriptSource implements Source {
         .filter((url) => url && hostAllowed(url, this.imageHosts));
       this.covers.set(String(item.id), list);
       this.coverListeners.forEach((listener) => listener(String(item.id)));
-    }).catch(() => {
+    }).catch((error: unknown) => {
+      /* Swallowing this made 「封面永远是占位」 impossible to diagnose: the
+         only symptom was a card with one character on it. */
+      console.warn(`[yohaku] ${this.id} 的封面失败（${item.id}）`, error);
       this.covers.set(String(item.id), []);
     });
 

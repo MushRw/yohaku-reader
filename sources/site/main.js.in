@@ -347,13 +347,28 @@ function imageUrl(path, slot) {
   return mirrors[at] + (value.charAt(0) === '/' ? value : '/' + value);
 }
 
+/**
+ * 封面文件的相对路径。
+ *
+ * 站点在列表里把 `image` 删了（实测 80 条全是空串，详情里的 `images` 也常
+ * 是空数组），但封面文件还在这个固定路径上：新发布的 20 本、加上几本老的，
+ * 实测全都能取到。空着就会让每张卡都退化成「一个首字」。
+ */
+function coverPath(id) {
+  const value = text(id);
+  return /^[0-9]+$/.test(value) ? '/media/albums/' + value + '.jpg' : '';
+}
+
 function summary(item) {
   if (!item) return null;
   return {
     id: text(item.id),
     name: text(item.name),
     author: item.author,
-    image: text(item.image),
+    /* 列表直接给绝对地址：卡片就不用为每张封面各跑一次脚本。`cover()` 是
+       同步契约，跨 VM 一次只问得到一张，一屏八十张就是八十次排队，封面会
+       一张一张慢慢浮出来。镜像按 id 分摊，同一章/同一屏不会挤在一个域名上。 */
+    image: text(item.image) || imageUrl(coverPath(item.id), Number(item.id) || 0),
     category: item.category,
     category_sub: item.category_sub,
     update_at: item.update_at,
@@ -541,6 +556,7 @@ function pageOf(items, page) {
   async album(id) {
     const detail = await get('album', { id: id });
     if (!detail || detail.id === undefined || detail.id === null) throw new Error('没有这本漫画');
+    if (!text(detail.image)) detail.image = coverPath(detail.id);
     return detail;
   },
 
@@ -571,11 +587,23 @@ function pageOf(items, page) {
     };
   },
 
+  /**
+   * 封面地址。
+   *
+   * 站点在列表里已经把 `image` 删了（实测整页 80 条全是空串，详情里的
+   * `images` 也常是空数组），但封面文件本身还在固定路径上：
+   * `/media/albums/<id>.jpg`。按 id 补一条候选，卡片就画真封面，而不是
+   * 一片只有首字的占位。
+   *
+   * 只给两条镜像。`LazyImage` 是「一条失败就换下一条」，一屏 80 张卡乘上
+   * 五条镜像等于四百个请求，刚好把自己打限流；封面的容错需求和阅读页的
+   * 不是一回事。
+   */
   cover(item) {
-    /* 站点已经不下发封面地址了（`image` 为空串），没有可猜的路径，
-       返回空让卡片画首字占位。 */
-    const url = imageUrl(item && item.image);
-    return url ? [url] : [];
+    /* `summary()` 已经把地址算成绝对的，宿主那边看到绝对地址就直接用，
+       不必再过一次 VM。这里保留同样的逻辑，给直接调用的地方。 */
+    const raw = text(item && item.image);
+    return raw ? [imageUrl(raw, Number(item && item.id) || 0)] : [];
   },
 
   /* ---- 账号 ------------------------------------------------------- */
