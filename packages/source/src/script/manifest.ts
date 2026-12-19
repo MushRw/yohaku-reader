@@ -14,6 +14,7 @@
  */
 
 import type { SourceCaps } from '../types.js';
+import { isSemverVersion } from './version.js';
 
 /** The only package format this build understands. */
 export const PACKAGE_FORMAT = 1;
@@ -35,6 +36,14 @@ export interface SourceManifest {
   name: string;
   /** Author's own version, free-form; shown in the list. */
   version: string;
+  /**
+   * Lowest app version this package works with, semver (`1.2.3`).
+   *
+   * Checked at import time against the running app. Without it a package that
+   * uses a newer capability installs cleanly into an older build and then just
+   * does less, with nothing telling the reader why.
+   */
+  minApp?: string;
   description?: string;
   author?: string;
   homepage?: string;
@@ -158,6 +167,7 @@ export function parseManifest(raw: unknown): SourceManifest {
     'id',
     'name',
     'version',
+    'minApp',
     'description',
     'author',
     'homepage',
@@ -208,11 +218,18 @@ export function parseManifest(raw: unknown): SourceManifest {
     }
   }
 
+  const version = optionalText(input.version, 'version', 32) ?? '0';
+  const minApp = optionalText(input.minApp, 'minApp', 32);
+  if (minApp !== undefined && !isSemverVersion(minApp)) {
+    throw new ManifestError('minApp 必须是形如 1.2.3 的版本号');
+  }
+
   return {
     format: PACKAGE_FORMAT,
     id,
     name: text(input.name, 'name', 40),
-    version: optionalText(input.version, 'version', 32) ?? '0',
+    version,
+    ...(minApp ? { minApp } : {}),
     description: optionalText(input.description, 'description', 200),
     author: optionalText(input.author, 'author', 60),
     homepage: optionalText(input.homepage, 'homepage', 200),

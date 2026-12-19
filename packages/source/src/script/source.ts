@@ -56,6 +56,7 @@ export class ScriptSource implements Source {
   readonly kind = 'script' as const;
   readonly id: string;
   readonly name: string;
+  readonly version: string;
   readonly caps: SourceCaps;
   /* 镜像表随清单走：应用拿它把一条图片地址展开成候选（出错换下一条、卡住
      开第二条线），所以它必须能同步读到，不能是又一次沙箱调用。 */
@@ -79,6 +80,7 @@ export class ScriptSource implements Source {
     this.callTimeoutMs = options.callTimeoutMs;
     this.id = options.manifest.id;
     this.name = options.manifest.name;
+    this.version = options.manifest.version;
     this.caps = options.manifest.caps;
     this.imageMirrors = options.manifest.imageMirrors ?? [];
     this.imageHosts = options.manifest.imageHosts ?? options.manifest.hosts;

@@ -28,7 +28,14 @@ import {
 } from '@yohaku/source';
 import { localLibrary } from './local-library';
 import { createScriptHost } from './script-host';
-import { listPackages, removePackage, installFile, type StoredPackage } from './script-files';
+import {
+  listPackages,
+  removePackage,
+  installFile,
+  type InstallOutcome,
+  type StoredPackage,
+} from './script-files';
+import { readAppVersion } from './appVersion';
 import { noteCoverReady } from './source';
 
 /**
@@ -199,11 +206,31 @@ export async function bootScriptSources(): Promise<void> {
 }
 
 /** Import a `.ysrc` the user picked. Throws `ManifestError` on a bad file. */
-export async function installScriptSource(file: File): Promise<StoredPackage> {
-  const row = await installFile(file);
-  registerScript(row);
+export async function installScriptSource(file: File): Promise<InstallOutcome> {
+  const outcome = await installFile(file, { appVersion: await readAppVersion() });
+  const existing = getSource(outcome.record.id);
+  /* Upgrading replaces the registered instance; its wasm runtime is still
+     alive until disposed, and a leaked sandbox holds a worker-sized chunk of
+     memory for the rest of the session. */
+  if (existing && existing.kind === 'script') (existing as ScriptSource).dispose();
+  registerScript(outcome.record);
   announce();
-  return row;
+  return outcome;
+}
+
+/**
+ * One sentence for every install result, shared by the picker and the drop
+ * handler so "it said nothing" and "it silently replaced my source" cannot
+ * drift apart.
+ */
+export function installNotice(outcome: InstallOutcome): string {
+  const { record, change, previousVersion } = outcome;
+  const name = record.manifest.name;
+  const version = record.manifest.version;
+  if (change === 'upgraded') return `已从 ${previousVersion} 升级到 ${version}，并切到 ${name}`;
+  if (change === 'replaced') return `版本号仍是 ${version}，内容已更新，并切到 ${name}`;
+  if (change === 'unchanged') return `${name} 已是 ${version}，直接切到它`;
+  return `已导入并切到 ${name}`;
 }
 
 export async function removeScriptSource(id: string): Promise<void> {

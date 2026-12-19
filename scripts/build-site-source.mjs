@@ -11,6 +11,7 @@
  * warning — a `.ysrc` built from placeholders imports cleanly and then fails
  * every request, which is the worst possible way to find out.
  */
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -62,7 +63,21 @@ for (const field of ['bootstrapUrls', 'lineHosts', 'imageMirrors', 'manifestHost
 const code = renderSiteSource(readFileSync(TEMPLATE, 'utf8'), site);
 writeFileSync(OUTPUT, code);
 
-const manifest = renderSiteManifest(readFileSync(MANIFEST_TEMPLATE, 'utf8'), site);
+/* The author version stays `1.0.0`; the build metadata carries a digest of the
+   rendered bytes, so any template or profile change is a new version string.
+   Without it every repack looked like the same 1.0.0 and "upgrade or not" could
+   never be told apart at import time. Computed from the rendered outputs
+   (deterministic: LF templates, same profile) so a local pack and CI produce
+   byte-identical archives. */
+const manifestTemplate = readFileSync(MANIFEST_TEMPLATE, 'utf8');
+const bareManifest = renderSiteManifest(manifestTemplate, site);
+const build = createHash('sha256')
+  .update(code)
+  .update('\n')
+  .update(bareManifest)
+  .digest('hex')
+  .slice(0, 8);
+const manifest = renderSiteManifest(manifestTemplate, site, `+${build}`);
 /* Parse it here: a manifest that only fails when the user imports the file has
    already cost them the download. */
 JSON.parse(manifest);
@@ -72,6 +87,6 @@ const kib = (Buffer.byteLength(code) / 1024).toFixed(1);
 console.log(`已注入盐与主机 → ${OUTPUT}（${kib} KB）`);
 console.log(`  线路 x${site.bootstrapUrls.length}，内容盐 x${site.contentSalts.length}`);
 console.log(
-  `已注入白名单 → ${MANIFEST_OUTPUT}（${site.manifestHosts.length} 条主机，` +
+  `已注入白名单 → ${MANIFEST_OUTPUT}（版本 1.0.0+${build}，${site.manifestHosts.length} 条主机，` +
     `${site.lineHosts.length} 条兜底线路，${site.imageMirrors.length} 个镜像）`,
 );

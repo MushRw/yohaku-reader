@@ -23,7 +23,7 @@ const SCRIPT_PLACEHOLDERS = [
   'CLIENT_VERSION',
 ];
 
-const MANIFEST_PLACEHOLDERS = ['HOSTS', 'IMAGE_MIRRORS'];
+const MANIFEST_PLACEHOLDERS = ['HOSTS', 'IMAGE_MIRRORS', 'BUILD'];
 
 function replace(template, values, expected, where) {
   const pattern = new RegExp(`__(${expected.join('|')})__`, 'g');
@@ -72,15 +72,17 @@ export function renderSiteSource(template, profile) {
 /**
  * @param {string} template contents of `manifest.json.in`
  * @param {{ manifestHosts: readonly string[], imageMirrors: readonly string[] }} profile
+ * @param {string} [build] suffix stamped after the author version, e.g. `+a1b2c3d4`
  * @returns {string} manifest with the network allow-list filled in
  */
-export function renderSiteManifest(template, profile) {
+export function renderSiteManifest(template, profile, build = '') {
   /* The arrays are pasted in as values, so they have to be indented by hand or
      the file reads like a mistake even though it parses. */
   const inline = (list) => JSON.stringify([...list].map(String), null, 2).replace(/\n/g, '\n  ');
   const values = {
     HOSTS: inline(profile.manifestHosts),
     IMAGE_MIRRORS: inline(profile.imageMirrors ?? []),
+    BUILD: String(build),
   };
 
   return replace(template, values, MANIFEST_PLACEHOLDERS, 'manifest.json.in');

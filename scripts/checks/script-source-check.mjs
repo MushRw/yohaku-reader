@@ -1031,6 +1031,115 @@ check(
   `body=${await ev(`(document.body.textContent || '').slice(0, 120)`)}`,
 );
 
+/* --- 插件版本检验：升级、替换、降级拒绝、minApp -------------------- */
+/* 导入同一个 id 之前不看版本：站点源每次重打包都还是同一个版本号，旧包
+   覆盖新包也没有任何提示。这里用 demo 源（已装 0.1.0）验证四种结果。 */
+async function watchToasts() {
+  await ev(`(() => {
+    window.__toasts = [];
+    if (window.__toastObs) window.__toastObs.disconnect();
+    const collect = () => {
+      for (const node of document.querySelectorAll('.toast')) {
+        const text = (node.textContent || '').trim();
+        if (text && !window.__toasts.includes(text)) window.__toasts.push(text);
+      }
+    };
+    collect();
+    window.__toastObs = new MutationObserver(collect);
+    window.__toastObs.observe(document.body, { childList: true, subtree: true, characterData: true });
+  })()`);
+}
+const toastSeen = (part, ms = 8000) =>
+  until(`(window.__toasts || []).some((t) => t.includes(${JSON.stringify(part)}))`, ms);
+
+async function pickPackage(path) {
+  await ev(`location.hash = '#/settings'`);
+  await until(`[...document.querySelectorAll('button')].some((b) => b.textContent.includes('导入 .ysrc'))`, 8000);
+  await sleep(250);
+  await ev(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes('导入 .ysrc')).click()`);
+  await sleep(200);
+  return pickFile(path);
+}
+
+const demoVariant = (name, patch, code = MAIN_JS) => {
+  const path = join(OUT, name);
+  writeFileSync(
+    path,
+    makeZip([
+      { name: 'manifest.json', data: JSON.stringify({ ...MANIFEST, ...patch }) },
+      { name: 'main.js', data: code },
+      { name: 'icon.png', data: PNG },
+    ]),
+  );
+  return path;
+};
+
+const demoSub = () =>
+  ev(`(() => {
+    const row = [...document.querySelectorAll('.row')].find((r) => r.textContent.includes('演示脚本源'));
+    return row ? (row.querySelector('.row__sub')?.textContent || '') : '';
+  })()`);
+
+await watchToasts();
+await ev(`location.hash = '#/settings'`);
+await until(`[...document.querySelectorAll('.row')].some((r) => r.textContent.includes('演示脚本源'))`, 8000);
+check('图源列表显示插件版本', (await demoSub()).includes('v0.1.0'), await demoSub());
+
+/* 1. 降级：0.0.9 不能覆盖已装的 0.1.0 */
+const OLD_PATH = demoVariant('demo-0.0.9.ysrc', { version: '0.0.9' });
+check('降级包交给文件选择器', (await pickPackage(OLD_PATH)) === 'ok', '');
+const downgraded = await toastSeen('不能降级');
+check('降级被拒绝并说明原因', downgraded, `toasts=${JSON.stringify(await ev(`window.__toasts`))}`);
+check('降级后已装版本不变', (await demoSub()).includes('v0.1.0'), await demoSub());
+
+/* 2. 同版本号但内容不同：替换并说清楚 */
+const SAME_PATH = join(OUT, 'demo-0.1.0-rebuilt.ysrc');
+writeFileSync(
+  SAME_PATH,
+  makeZip([
+    { name: 'manifest.json', data: JSON.stringify(MANIFEST) },
+    { name: 'main.js', data: `${MAIN_JS}\n/* rebuilt 0.1.0 */\n` },
+    { name: 'icon.png', data: PNG },
+  ]),
+);
+await watchToasts();
+check('同版本重打包交给文件选择器', (await pickPackage(SAME_PATH)) === 'ok', '');
+const replaced = await toastSeen('内容已更新');
+check('同版本不同内容会替换并提示', replaced, `toasts=${JSON.stringify(await ev(`window.__toasts`))}`);
+check('替换后版本号仍是 0.1.0', (await demoSub()).includes('v0.1.0'), await demoSub());
+
+/* 3. 升级：0.1.1 覆盖并显示新版本 */
+const NEXT_PATH = demoVariant('demo-0.1.1.ysrc', { version: '0.1.1' }, `${MAIN_JS}\n/* rebuilt 0.1.1 */\n`);
+await watchToasts();
+check('升级包交给文件选择器', (await pickPackage(NEXT_PATH)) === 'ok', '');
+const upgraded = await toastSeen('升级到 0.1.1');
+check('升级成功并提示前后版本', upgraded, `toasts=${JSON.stringify(await ev(`window.__toasts`))}`);
+check('列表显示升级后的版本', (await demoSub()).includes('v0.1.1'), await demoSub());
+
+/* 4. 同版本同内容：幂等，不重复写 */
+await watchToasts();
+await pickPackage(NEXT_PATH);
+const unchanged = await toastSeen('已是 0.1.1');
+check('重复导入同一包提示已是最新', unchanged, `toasts=${JSON.stringify(await ev(`window.__toasts`))}`);
+
+/* 5. minApp：要求比当前应用更新的包必须拒绝，不能装进去半残 */
+const FUTURE_PATH = demoVariant('future.ysrc', {
+  id: 'future',
+  name: '太新的源',
+  version: '1.0.0',
+  minApp: '99.0.0',
+  caps: { latest: true },
+});
+await watchToasts();
+await pickPackage(FUTURE_PATH);
+const tooNew = await toastSeen('需要 Yohaku 99.0.0 或更高版本');
+check('minApp 高于当前应用时拒绝导入', tooNew, `toasts=${JSON.stringify(await ev(`window.__toasts`))}`);
+check(
+  '被拒的包没有出现在列表',
+  !(await ev(`[...document.querySelectorAll('.row')].some((r) => r.textContent.includes('太新的源'))`)),
+  '',
+);
+
 /* --- 结果 -------------------------------------------------------- */
 await sleep(500);
 const appErrors = logs.filter((line) => !/favicon|DevTools|Download the React/i.test(line));

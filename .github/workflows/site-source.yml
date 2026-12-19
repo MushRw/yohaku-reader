@@ -65,7 +65,7 @@ jobs:
           set -e
           for token in __TOKEN_SALT__ __CONTENT_SALTS__ __BOOTSTRAP_SALT__ \
                        __BOOTSTRAP_URLS__ __FALLBACK_LINES__ __FALLBACK_IMAGES__ \
-                       __CLIENT_VERSION__ __HOSTS__; do
+                       __CLIENT_VERSION__ __HOSTS__ __BUILD__; do
             if unzip -p yohaku-site.ysrc main.js manifest.json 2>/dev/null | grep -qF "$token"; then
               echo "placeholder survived: $token"
               exit 1

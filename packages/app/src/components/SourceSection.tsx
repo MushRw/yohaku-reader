@@ -17,6 +17,7 @@ import type { Source } from '@yohaku/source';
 import { useApp } from '../lib/store';
 import {
   addOpdsSource,
+  installNotice,
   installScriptSource,
   removeScriptSource,
   removeStoredSource,
@@ -88,9 +89,9 @@ export function SourceSection() {
   const importFile = async (file: File | undefined) => {
     if (!file) return;
     try {
-      const row = await installScriptSource(file);
-      activateImportedSource(row.id);
-      toast(`已导入并切到 ${row.manifest.name}`);
+      const outcome = await installScriptSource(file);
+      activateImportedSource(outcome.record.id);
+      toast(installNotice(outcome));
     } catch (error) {
       toast(error instanceof Error ? error.message : '这个文件读不了');
     } finally {
@@ -172,6 +173,7 @@ export function SourceSection() {
                 </button>
                 <div className="row__sub">
                   {KIND_LABEL[source.kind] ?? source.kind}
+                  {source.version ? ` · v${source.version}` : ''}
                   {enabled ? '' : ' · 已停用'}
                 </div>
               </div>

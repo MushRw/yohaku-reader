@@ -247,6 +247,8 @@ export interface Source {
   /** Stable, url-safe: `[a-z0-9_-]+`. Part of every stored key. */
   readonly id: string;
   readonly name: string;
+  /** Package version for script sources; built-ins and OPDS have none. */
+  readonly version?: string;
   readonly kind: SourceKind;
   readonly caps: SourceCaps;
 

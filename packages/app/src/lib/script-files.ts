@@ -11,7 +11,7 @@
  * stores bytes and hands them back.
  */
 
-import { readSourcePackage, type SourcePackage } from '@yohaku/source';
+import { ManifestError, compareVersions, readSourcePackage, type SourcePackage } from '@yohaku/source';
 
 const DB_NAME = 'yohaku-sources';
 const DB_VERSION = 1;
@@ -26,6 +26,25 @@ export interface StoredPackage {
   installedAt: number;
   /** Package size in bytes, for the list's caption. */
   size: number;
+}
+
+/** What an import did to what was already installed under the same id. */
+export type InstallChange = 'installed' | 'upgraded' | 'replaced' | 'unchanged';
+
+export interface InstallOutcome {
+  record: StoredPackage;
+  change: InstallChange;
+  /** Version that was installed before this import, when there was one. */
+  previousVersion?: string;
+}
+
+export interface InstallOptions {
+  /**
+   * Running app version, for the manifest's `minApp` gate. Left out only on
+   * platforms that cannot report one; then the gate is skipped rather than
+   * failing every install.
+   */
+  appVersion?: string | null;
 }
 
 /**
@@ -100,24 +119,73 @@ export async function getPackage(id: string): Promise<StoredPackage | undefined>
  * dialog, a file dropped on the window and a file handed over by the shell all
  * arrive as bytes, so none of them can skip validation or disagree with the
  * others about what "installed" means.
+ *
+ * Version checks live here rather than in a screen for that same reason:
+ *
+ *  - `minApp` is enforced against the running app, so a package built for a
+ *    newer build is refused with a sentence instead of half-working.
+ *  - A downgrade is refused. Re-importing an old `.ysrc` by mistake used to
+ *    quietly replace the newer one; the only way back is to delete the source
+ *    first, which is deliberate enough to not be an accident.
+ *  - Same version with identical bytes is a no-op (reports `unchanged`).
+ *    Same version with different contents replaces and reports `replaced`:
+ *    the site source stamps a content digest as build metadata, so a repacked
+ *    template changes the manifest even when the author version did not.
  */
-export async function installBytes(buffer: ArrayBuffer): Promise<StoredPackage> {
+export async function installBytes(
+  buffer: ArrayBuffer,
+  options: InstallOptions = {},
+): Promise<InstallOutcome> {
   const parsed = await readSourcePackage(buffer);
+  const manifest = parsed.manifest;
+
+  if (manifest.minApp && options.appVersion) {
+    const order = compareVersions(options.appVersion, manifest.minApp);
+    if (order === null || order < 0) {
+      throw new ManifestError(
+        `这个图源需要 Yohaku ${manifest.minApp} 或更高版本（当前 ${options.appVersion}）`,
+      );
+    }
+  }
+
+  const existing = await getPackage(manifest.id);
+  let change: InstallChange = 'installed';
+  let previousVersion: string | undefined;
+  if (existing) {
+    previousVersion = existing.manifest.version;
+    const order = compareVersions(manifest.version, existing.manifest.version);
+    if (order !== null && order < 0) {
+      throw new ManifestError(
+        `本机已安装 ${existing.manifest.name} ${existing.manifest.version}，不能降级到 ${manifest.version}；` +
+          '确实要回退请先删除这个图源再导入',
+      );
+    }
+    const sameIcon = (existing.icon?.size ?? 0) === (parsed.icon?.bytes.length ?? 0);
+    if (
+      existing.code === parsed.code &&
+      JSON.stringify(existing.manifest) === JSON.stringify(manifest) &&
+      sameIcon
+    ) {
+      return { record: existing, change: 'unchanged', previousVersion };
+    }
+    change = order === 1 ? 'upgraded' : 'replaced';
+  }
+
   const record: StoredPackage = {
-    id: parsed.manifest.id,
-    manifest: parsed.manifest,
+    id: manifest.id,
+    manifest,
     code: parsed.code,
     icon: parsed.icon ? new Blob([ownBuffer(parsed.icon.bytes)], { type: parsed.icon.type }) : undefined,
     installedAt: Date.now(),
     size: parsed.size,
   };
   await transact('readwrite', (store) => store.put(record));
-  return record;
+  return { record, change, previousVersion };
 }
 
 /** Parse a file the user picked, then store it. Throws `ManifestError`. */
-export async function installFile(file: File): Promise<StoredPackage> {
-  return installBytes(await file.arrayBuffer());
+export async function installFile(file: File, options: InstallOptions = {}): Promise<InstallOutcome> {
+  return installBytes(await file.arrayBuffer(), options);
 }
 
 export async function removePackage(id: string): Promise<void> {

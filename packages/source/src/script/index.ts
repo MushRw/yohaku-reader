@@ -27,3 +27,10 @@ export {
   type ScriptStore,
 } from './runner.js';
 export { ScriptSource, isUnsupported, type ScriptSourceOptions } from './source.js';
+export {
+  compareVersions,
+  isSemverVersion,
+  parseVersion,
+  sameVersionBase,
+  type ParsedVersion,
+} from './version.js';

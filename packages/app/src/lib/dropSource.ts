@@ -15,7 +15,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { activateImportedSource } from './active';
 import { navigate } from './router';
-import { installScriptSource } from './sources';
+import { installNotice, installScriptSource } from './sources';
 
 /** Extension first: the MIME type for a `.ysrc` is whatever the OS guessed. */
 function isPackage(file: File): boolean {
@@ -76,13 +76,13 @@ export function useDropSource(notify: (message: string) => void): boolean {
         return;
       }
       void installScriptSource(file)
-        .then((row) => {
+        .then((outcome) => {
           /* Dropping a package on the window is a request to read it, not just
              to file it away: switch over and land on its home screen, so the
              drop visibly did something. */
-          activateImportedSource(row.id);
+          activateImportedSource(outcome.record.id);
           navigate({ name: 'home' }, true);
-          notifyRef.current(`已导入并切到 ${row.manifest.name}`);
+          notifyRef.current(installNotice(outcome));
         })
         .catch((error: unknown) =>
           notifyRef.current(error instanceof Error ? error.message : '这个文件读不了'),

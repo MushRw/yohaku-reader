@@ -55,6 +55,18 @@ const check = (name, got, want) => {
   }
 };
 
+check(
+  '站点源的 build 后缀写进 manifest.version',
+  JSON.parse(
+    renderSiteManifest(
+      readFileSync(join(REPO, 'sources/site/manifest.json.in'), 'utf8'),
+      { manifestHosts: ['*.test.invalid'], imageMirrors: [] },
+      '+abc12345',
+    ),
+  ).version,
+  '1.0.0+abc12345',
+);
+
 const ALBUM = {
   id: '1033833',
   name: 'Beautiful Days',

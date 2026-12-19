@@ -14,9 +14,12 @@ import {
   ScriptSandbox,
   ScriptSource,
   UnsupportedSourceError,
+  compareVersions,
   hostAllowed,
+  isSemverVersion,
   parseManifest,
   readSourcePackage,
+  sameVersionBase,
 } from '../dist/index.js';
 
 let pass = 0;
@@ -98,6 +101,28 @@ await refuses(
   () => parseManifest({ ...goodManifest, caps: { search2: true } }),
   'search2',
 );
+
+check('minApp is kept when valid', parseManifest({ ...goodManifest, minApp: '1.1.0' }).minApp, '1.1.0');
+check('build metadata in a version is accepted', parseManifest({ ...goodManifest, version: '1.0.0+a1b2c3d4' }).version, '1.0.0+a1b2c3d4');
+await refuses(
+  'a malformed minApp is refused',
+  () => parseManifest({ ...goodManifest, minApp: '1.2' }),
+  'minApp',
+);
+
+/* ------------------------------------------------------------- versions */
+
+check('a newer patch sorts above an older one', compareVersions('1.2.3', '1.2.2'), 1);
+check('a minor bump outranks a patch bump', compareVersions('1.2.3', '1.10.0'), -1);
+check('equal versions compare zero', compareVersions('1.2.3', '1.2.3'), 0);
+check('a leading v is tolerated', compareVersions('v1.2.3', '1.2.3'), 0);
+check('a prerelease is older than its release', compareVersions('1.2.3-beta.1', '1.2.3'), -1);
+check('prerelease identifiers sort numerically when numeric', compareVersions('1.2.3-beta.10', '1.2.3-beta.2'), 1);
+check('prerelease text sorts before numeric', compareVersions('1.2.3-alpha', '1.2.3-beta'), -1);
+check('build metadata does not affect precedence', compareVersions('1.0.0+aaa', '1.0.0+bbb'), 0);
+check('same base ignores build metadata', sameVersionBase('1.0.0+aaa', '1.0.0+bbb'), true);
+check('a free-form version is not orderable', compareVersions('2', '1.2.3'), null);
+check('a date-like version is not semver', isSemverVersion('2024.10'), false);
 
 /* ---------------------------------------------------------- host matching */
 
