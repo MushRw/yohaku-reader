@@ -31,6 +31,9 @@ const START_URL = `${APP_SCHEME}://${APP_HOST}/index.html`;
 const argShot = process.argv.find((a) => a.startsWith('--shot='));
 const shotPath = argShot ? argShot.slice('--shot='.length) : null;
 const selfTest = process.argv.includes('--selftest');
+// Selftest only needs an arbitrary external URL to prove the bridge works; keep
+// the real site host out of the tree. Override with YOHAKU_SELFTEST_PROBE.
+const selfTestProbe = process.env.YOHAKU_SELFTEST_PROBE || 'https://example.com/';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -284,7 +287,7 @@ async function runPostLoad(win) {
         out.localFetch = 'ERR ' + e.message;
       }
       try {
-        const res = await window.Capacitor.Plugins.CapacitorHttp.get({ url: 'https://example.com/', responseType: 'blob' });
+        const res = await window.Capacitor.Plugins.CapacitorHttp.get({ url: ${JSON.stringify(selfTestProbe)}, responseType: 'blob' });
         out.bridgeStatus = res && res.status;
         out.bridgeBytes = res && typeof res.data === 'string' ? res.data.length : 0;
       } catch (e) {

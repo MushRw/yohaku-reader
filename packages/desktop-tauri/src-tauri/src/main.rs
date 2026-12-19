@@ -710,8 +710,11 @@ async fn startup_probe() {
             log_line(&format!("env {key}={value}"));
         }
     }
-    let probe = "https://example.com/";
-    let result = send(probe, "GET", None, None).await;
+    // Neutral default: the repo must not name the real site. Override when a
+    // real baseline is needed.
+    let probe =
+        std::env::var("YOHAKU_PROBE_URL").unwrap_or_else(|_| "https://example.com/".to_string());
+    let result = send(&probe, "GET", None, None).await;
     log_line(&format!(
         "probe status={} bytes={} error={:?}",
         result.status,
