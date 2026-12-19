@@ -307,6 +307,9 @@ node scripts/checks/run.mjs --files=follows,download
 | `linux.yml` | push main（路径过滤）/ 手动 | `.deb` + `.AppImage` + tar.gz |
 | `windows-tauri.yml` | push main（路径过滤）/ 手动 | NSIS 安装包 + 便携 exe |
 | `site-source.yml` | push main（只看打包输入）/ 手动 | `yohaku-site.ysrc` |
+| `ios.yml` | push main（路径过滤）/ 手动 | 仅未签名的 iOS 模拟器构建（验证工程，不发布资产） |
+| `sync-public.yml` | push main / 手动 | 公开镜像 `MushRw/yohaku-reader`（推前跑泄漏闸门） |
+| `audit-public.yml` | 每日 / 镜像完成后 / 手动 | 复查公开镜像全历史与 main 同步状态 |
 
 - 全部发布到同一个 prerelease `builds`，每次 `--clobber` 覆盖，不累积。
 - **`.ysrc` 与平台无关，所以它有自己的 workflow**。以前塞在 Windows job 里，它的新鲜度就绑在
@@ -332,11 +335,12 @@ node scripts/checks/run.mjs --files=follows,download
 
 1. **Android 本地文件夹**：SAF 选目录（`LocalLibraryPlugin` + `LocalWebViewClient`，见
    `.workbuddy/memory/SOURCES.md`）已实现，安卓新装可以用本地源；还没读压缩包，也还缺真机回归。
-2. **`UI-TODO.md` 是旧架构的评审**（2026-11-15，站点/账号还在应用层时写的）。
-   两批“已完成”仍然有参考价值，但涉及账号/站点的条目要按“源能力”重读。
-3. **iOS 未接 CI**：`packages/app/package.json` 有 `ios:*` 脚本，没有 workflow，没验证。
-4. **真机回归缺失**：安卓返回键、后台恢复、Tauri 桥的日志路径，都只在无头 Edge 里验证过。
-   上手后建议先在三台真机上走一遍“导入源 → 阅读 → 下载 → 断网”。
+2. **`UI-TODO.md`**：2026-12-19 已按新架构复核（见文件顶部注记）；22 条已落地，仍成立的是返回键、
+   骨架/加载态、板块页、`keepItems`、确认框、离线文案等内容类条目。
+3. **iOS**：`ios.yml` 已接 macOS runner，跑未签名模拟器构建，只验证工程/同步/打包，不含真机与
+   Archive/上传；签名与分发仍需证书配置。
+4. **真机回归缺失**：安卓返回键、本地源 SAF（选目录/授权/扫描/供图）、后台恢复、Tauri 桥的日志路径，
+   都只在无头 Edge 或模拟器旧包上验证过。上手后建议在真机上走一遍“导入源 → 阅读 → 下载 → 断网”。
 5. **本地源压缩包**：桌面版（Rust）已读根目录的 `.cbz`/`.zip`（`chapters_of_archive`，
    虚拟路径 `archive\u{1f}entry`）；Android 侧 `LocalLibraryPlugin` 还没有压缩包支持。
 
