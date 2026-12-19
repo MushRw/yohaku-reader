@@ -1,0 +1,46 @@
+name: Mirror code to the public repo
+
+# Every push to main is pushed verbatim to MushRw/yohaku-reader. The mirror is
+# code only: its Actions stay off and its releases stay empty, while the
+# `.ysrc`, the real site profile and all release build outputs live here only.
+#
+# Auth is a write-enabled deploy key on the public repo; its private half is
+# the PUBLIC_SYNC_KEY secret here (rotating it means replacing both).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    if: github.repository == 'MushRw/yohaku'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # The mirror must never carry these even if a later commit forgets the
+      # ignore rules; fail loudly before pushing instead of leaking.
+      - name: Refuse to mirror private-only artifacts
+        run: |
+          if git ls-files | grep -E '^(yohaku-site\.ysrc|packages/site-api/src/site\.ts|sources/site/main\.js|sources/site/manifest\.json)$'; then
+            echo "private-only file is tracked; refusing to mirror" >&2
+            exit 1
+          fi
+
+      - name: Push code to the public mirror
+        env:
+          PUBLIC_SYNC_KEY: ${{ secrets.PUBLIC_SYNC_KEY }}
+        run: |
+          set -e
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$PUBLIC_SYNC_KEY" > ~/.ssh/public_sync
+          chmod 600 ~/.ssh/public_sync
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/public_sync -o IdentitiesOnly=yes"
+          git remote add public git@github.com:MushRw/yohaku-reader.git
+          git push public HEAD:refs/heads/main
