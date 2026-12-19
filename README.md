@@ -49,8 +49,7 @@ npm run pack:site      # → out/yohaku-site.ysrc
 | Android | `packages/app/android`（Capacitor）+ `npx cap sync android` |
 | Windows / Linux | `packages/desktop-tauri`（Tauri 2） |
 
-`packages/desktop` 是更早的 Electron 外壳，Windows 上已由 Tauri 版本取代，保留只因为它的自检
-路径还有用。
+早期还有过一个 Electron 外壳，Windows 上已由 Tauri 版本取代后删除。
 
 ## 站点身份
 

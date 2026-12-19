@@ -1,0 +1,75 @@
+name: ios
+
+# Builds the iOS simulator app without signing. There is no device install or
+# App Store upload here: the point is to catch a broken Xcode project, a bad
+# `cap sync`, or a missing native plugin before someone opens Xcode by hand.
+# Simulator builds need no certificates, so this runs on a stock macOS runner.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/app/ios/**'
+      - 'packages/app/src/**'
+      - 'packages/app/package.json'
+      - 'packages/app/capacitor.config.json'
+      - 'packages/app/vite.config.ts'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Write site profile
+        env:
+          SITE_PROFILE_B64: ${{ secrets.SITE_PROFILE_B64 }}
+        run: node packages/site-api/scripts/write-site.mjs
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web bundle
+        run: npm run build
+
+      - name: Assert bundle carries the real site profile
+        run: node packages/site-api/scripts/check-bundle.mjs
+
+      - name: Assert version strings agree
+        run: npm run version:check
+
+      - name: Sync web assets into the shell
+        working-directory: packages/app
+        run: npx cap sync ios
+
+      - name: Select the newest Xcode
+        run: |
+          ls /Applications | grep -i xcode || true
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          xcodebuild -version
+
+      - name: Build simulator app
+        working-directory: packages/app/ios/App
+        run: |
+          xcodebuild \
+            -project App.xcodeproj \
+            -scheme App \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            build

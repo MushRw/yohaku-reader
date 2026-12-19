@@ -38,12 +38,11 @@ packages/
   site-api/       @yohaku/site    站点协议的纯逻辑：签名、加密、分页、类型、追更计数
   source/         @yohaku/source  图源契约 + 三个 provider + zip 读取 + 脚本宿主协议
   app/            @yohaku/app     React SPA（Vite），存储/离线/路由/UI 全在这里
-  desktop-tauri/  Tauri 2 壳：loopback HTTP 桥、本地文件夹扫描、窗口
-  desktop/        旧 Electron 壳，手动 workflow 才用，保留作后备
+  desktop-tauri/  Tauri 2 壳：loopback HTTP 桥、本地文件夹/压缩包扫描、窗口
 sources/site/     站点图源模板 main.js.in + manifest.json.in（只有占位符，主机与盐在本机 site.ts）
 examples/demo/    可以导入的最小脚本源
 scripts/          打包、注入、版本同步、端到端检查
-.github/workflows/ android / linux / windows-tauri（+ 手动的 windows Electron）
+.github/workflows/ android / linux / windows-tauri（+ site-source / sync-public / audit-public）
 ```
 
 每个包的职责边界：
@@ -308,7 +307,6 @@ node scripts/checks/run.mjs --files=follows,download
 | `linux.yml` | push main（路径过滤）/ 手动 | `.deb` + `.AppImage` + tar.gz |
 | `windows-tauri.yml` | push main（路径过滤）/ 手动 | NSIS 安装包 + 便携 exe |
 | `site-source.yml` | push main（只看打包输入）/ 手动 | `yohaku-site.ysrc` |
-| `windows.yml` | 手动 | 旧 Electron 安装包（后备） |
 
 - 全部发布到同一个 prerelease `builds`，每次 `--clobber` 覆盖，不累积。
 - **`.ysrc` 与平台无关，所以它有自己的 workflow**。以前塞在 Windows job 里，它的新鲜度就绑在
@@ -339,9 +337,7 @@ node scripts/checks/run.mjs --files=follows,download
 3. **iOS 未接 CI**：`packages/app/package.json` 有 `ios:*` 脚本，没有 workflow，没验证。
 4. **真机回归缺失**：安卓返回键、后台恢复、Tauri 桥的日志路径，都只在无头 Edge 里验证过。
    上手后建议先在三台真机上走一遍“导入源 → 阅读 → 下载 → 断网”。
-5. **Electron 壳**只保留手动 workflow；如果确定不再需要，可以删掉 `packages/desktop` 和
-   `windows.yml`，减少一个要同步的壳。
-6. **本地源压缩包**：桌面版（Rust）已读根目录的 `.cbz`/`.zip`（`chapters_of_archive`，
+5. **本地源压缩包**：桌面版（Rust）已读根目录的 `.cbz`/`.zip`（`chapters_of_archive`，
    虚拟路径 `archive\u{1f}entry`）；Android 侧 `LocalLibraryPlugin` 还没有压缩包支持。
 
 ---
