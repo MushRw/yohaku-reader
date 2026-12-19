@@ -97,6 +97,16 @@ export interface SourceCaps {
    * Only meaningful together with `account`.
    */
   history: boolean;
+  /**
+   * 追更跟着账号走：账号的收藏夹里有一个专门的「追更」夹，`follows(req)`
+   * 列出它，`follow(albumId)` / `unfollow(albumId)` 改写它。
+   *
+   * The folder is the account's, not this device's, so another device signed
+   * in to the same account sees the same shelf. Requires `account`; a source
+   * that only has local follows (or no accounts at all) leaves this off and
+   * the app keeps its device-local follow list.
+   */
+  follows: boolean;
 }
 
 /**
@@ -344,6 +354,33 @@ export interface Source {
    * the caller must not claim success then.
    */
   toggleFavorite?(id: string): Promise<{ added: boolean | null; message: string }>;
+
+  /* ---- follows ---------------------------------------------------- */
+
+  /**
+   * The albums in the account's dedicated follow folder ("追更").
+   *
+   * Only meaningful with `caps.follows`. A signed-out caller gets an empty
+   * page; a folder that does not exist yet also reads as empty — it is created
+   * by the first `follow()`.
+   */
+  follows?(req: PageRequest): Promise<AlbumPage>;
+  /**
+   * Put an album in the account's follow folder.
+   *
+   * Idempotent: an album already in the folder is left alone. The source
+   * creates the folder when it is missing and favourites the album when it was
+   * not already favourited, so the caller does not have to know the site's
+   * ordering rules. Signed out, it throws (there is no account folder yet).
+   */
+  follow?(albumId: string): Promise<void>;
+  /**
+   * Take an album out of the account's follow folder.
+   *
+   * A no-op when the album is not in the folder (already unfollowed on another
+   * device), so a retried call never flips an unrelated favourite back on.
+   */
+  unfollow?(albumId: string): Promise<void>;
 
   /** Headers an image request needs; undefined when the source needs none. */
   imageHeaders?(url: string): Record<string, string> | undefined;

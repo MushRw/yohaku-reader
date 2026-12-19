@@ -440,21 +440,25 @@ function CloudThumb({ albumId, source }: { albumId: string; source: string }) {
  */
 function FollowShelf() {
   const follows = useFollows();
+  /* Subscribing here also asks the source who is signed in, so the shelf gets
+     the account's follow folder as soon as the account is known. */
+  const user = useAccount();
   const { toast } = useApp();
   const [checking, setChecking] = useState(false);
   const [menu, setMenu] = useState<FollowEntry | null>(null);
 
   /*
    * The app shell already checks shortly after launch; arriving here is when
-   * the answer matters, and the six-hour throttle makes the second call a
-   * no-op most of the time. It also catches the first run of a session that
-   * was launched straight into this tab.
+   * the answer matters. Membership sync runs on every call (the six-hour
+   * throttle only covers the per-album chapter checks), so a fresh device or a
+   * newly signed-in account fills the shelf — and a sign-in/out while this tab
+   * is open refetches immediately.
    */
   useEffect(() => {
     void syncFollows().catch(() => {
       /* offline: the badge keeps the previous answer */
     });
-  }, []);
+  }, [user?.name]);
 
   /* Back must close the sheet before the shelf leaves, same as the recent list. */
   useEffect(() => {
@@ -506,7 +510,7 @@ function FollowShelf() {
       <StateView
         icon="library"
         title="还没有追更"
-        detail="读过连载的任意一章，就会出现在这里；有新章节时书架会亮起红点"
+        detail="读过连载的任意一章，就会出现在这里；登录后同步到账号的「追更」收藏夹，换设备也能看到"
       />
     );
   }
@@ -585,11 +589,14 @@ function FollowShelf() {
                 {
                   icon: 'trash',
                   label: '取消追更',
-                  detail: '只从追更列表移除，阅读进度与离线章节都保留',
+                  detail: '从追更列表（含账号的追更收藏夹）移除，阅读进度与离线章节都保留',
                   danger: true,
                   onSelect: () => {
-                    unfollow(menu.id, menu.source);
-                    toast('已取消追更');
+                    void unfollow(menu.id, menu.source)
+                      .then((ok) => {
+                        toast(ok ? '已取消追更' : '取消追更失败，请检查网络后再试');
+                      })
+                      .catch(() => toast('取消追更失败，请检查网络后再试'));
                   },
                 },
               ]

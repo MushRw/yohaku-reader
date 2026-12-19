@@ -88,6 +88,7 @@ const CAP_KEYS: Array<keyof SourceCaps> = [
   'account',
   'favoriteFolders',
   'history',
+  'follows',
   'lines',
 ];
 
@@ -106,6 +107,7 @@ export function noCaps(): SourceCaps {
     account: false,
     favoriteFolders: false,
     history: false,
+    follows: false,
     lines: false,
   };
 }

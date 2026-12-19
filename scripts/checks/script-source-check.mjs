@@ -240,6 +240,19 @@ writeFileSync(
 /* 发现页与收藏夹：周榜、随便看看、收藏夹分类都是图源声明+实现后应用才出现的
    入口。站点源实现了它们，这里用一个最小的脚本源证明三件事都真的通。 */
 const FEATURE_JS = `
+function followIds() {
+  const raw = yohaku.store.get('follow.ids');
+  if (!raw) return ['cw1'];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : ['cw1'];
+  } catch (error) {
+    return ['cw1'];
+  }
+}
+function saveFollowIds(ids) {
+  yohaku.store.set('follow.ids', JSON.stringify(ids));
+}
 ({
   async latest() {
     return { items: [{ id: 'f1', name: '分夹之书', total_photos: 2 }], next: undefined };
@@ -269,6 +282,28 @@ const FEATURE_JS = `
   async toggleFavorite() {
     return { added: true, message: '' };
   },
+  async follows(req) {
+    const page = Math.max(1, Math.trunc((req && req.index) || 1));
+    if (page > 1) return { items: [], next: undefined };
+    const items = followIds().map(function (id) {
+      return { id: id, name: id === 'cw1' ? '账号里的追更书' : '书 ' + id, total_photos: 1 };
+    });
+    return { items: items, next: undefined };
+  },
+  async follow(id) {
+    const ids = followIds();
+    if (ids.indexOf(String(id)) < 0) {
+      ids.push(String(id));
+      saveFollowIds(ids);
+    }
+  },
+  async unfollow(id) {
+    saveFollowIds(
+      followIds().filter(function (x) {
+        return x !== String(id);
+      }),
+    );
+  },
   async weekly() {
     return [
       { id: '101', title: '', time: '2026第101期12.18 - 12.11' },
@@ -294,10 +329,23 @@ const FEATURE_JS = `
     };
   },
   async album(id) {
-    return { id: id, name: '书 ' + id, author: '某', total_photos: 1 };
+    /* 追更的章节检查与详情页都要至少两话才算连载（seriesSnapshot 的规则）。 */
+    return {
+      id: id,
+      name: '书 ' + id,
+      author: '某',
+      total_photos: 1,
+      series: [
+        { id: id + '-c1', name: '第一话' },
+        { id: id + '-c2', name: '第二话' },
+      ],
+    };
   },
   async chapters(id) {
-    return [{ id: id + '-c1', name: '第一话' }];
+    return [
+      { id: id + '-c1', name: '第一话' },
+      { id: id + '-c2', name: '第二话' },
+    ];
   },
   cover(item) {
     return ['${BASE}/cover/' + item.id + '.png'];
@@ -322,6 +370,7 @@ writeFileSync(
           account: true,
           favoriteFolders: true,
           history: true,
+          follows: true,
         },
       }),
     },
@@ -888,6 +937,90 @@ const cloudOpened = await until(
   15000,
 );
 check('账号阅读记录带源进详情', cloudOpened, `hash=${await ev('location.hash')}`);
+
+/* --- 追更：账号收藏夹里的「追更」夹 ------------------------------ */
+/* 特性源的账号追更夹初始有一本 cw1；读 cw2 的一章会把它写进夹子；
+   清掉本机记录再加载应能从夹子恢复；取消追更后夹子里也消失。 */
+await ev(`location.hash = '#/library/follow'`);
+const cloudFollow = await until(
+  `document.body.textContent.includes('账号里的追更书') && !!JSON.parse(localStorage.getItem('yohaku.follows') || '[]').find((e) => e.id === 'cw1' && e.cloud === true)`,
+  15000,
+);
+check(
+  '登录态源的追更从账号追更夹补出',
+  cloudFollow,
+  `follows=${await ev(`localStorage.getItem('yohaku.follows')`)}`,
+);
+await shot('09a-follow-cloud');
+
+await ev(`location.hash = '#/detail/cw2?src=feature'`);
+const cw2Detail = await until(
+  `location.hash.includes('/detail/cw2') && document.body.textContent.includes('书 cw2') && document.querySelectorAll('.chapter__open').length > 0`,
+  15000,
+);
+check('打开另一本连载详情', cw2Detail, `hash=${await ev('location.hash')}`);
+await ev(`document.querySelector('.chapter__open').click()`);
+const cw2Queued = await until(
+  `!!JSON.parse(localStorage.getItem('yohaku.follows') || '[]').find((e) => e.id === 'cw2' && e.cloud === true)`,
+  15000,
+);
+check(
+  '读一章把追更写进账号追更夹',
+  cw2Queued,
+  `follows=${await ev(`localStorage.getItem('yohaku.follows')`)}`,
+);
+
+/* 清掉本机追更记录再重载：列表只能来自账号夹。 */
+await ev(`localStorage.removeItem('yohaku.follows'); location.hash = '#/library/follow'`);
+await send('Page.reload');
+await until(`!!document.querySelector('.nav')`, 20000);
+const freshFollows = await until(
+  `document.body.textContent.includes('账号里的追更书') && document.body.textContent.includes('书 cw2')`,
+  20000,
+);
+check(
+  '清掉本机追更记录后重载，账号追更夹恢复列表',
+  freshFollows,
+  `follows=${await ev(`localStorage.getItem('yohaku.follows')`)}`,
+);
+
+await ev(`
+  (() => {
+    const row = [...document.querySelectorAll('.followrow')].find((r) => r.textContent.includes('书 cw2'));
+    const btn = row && row.querySelector('.recent__more');
+    if (btn) btn.click();
+    return !!btn;
+  })()
+`);
+const unfollowSheet = await until(
+  `[...document.querySelectorAll('.sheet__act')].some((b) => b.textContent.includes('取消追更'))`,
+  8000,
+);
+check('追更行的取消入口出现', unfollowSheet, '');
+await ev(`
+  (() => {
+    const btn = [...document.querySelectorAll('.sheet__act')].find((b) => b.textContent.includes('取消追更'));
+    if (btn) btn.click();
+    return !!btn;
+  })()
+`);
+const cw2Gone = await until(
+  `!document.body.textContent.includes('书 cw2') && !JSON.parse(localStorage.getItem('yohaku.follows') || '[]').some((e) => e.id === 'cw2')`,
+  15000,
+);
+check('取消追更后本地行移除', cw2Gone, `follows=${await ev(`localStorage.getItem('yohaku.follows')`)}`);
+
+/* 再重载一次：如果取消没写进账号夹，同步会把 cw2 捡回来。 */
+await send('Page.reload');
+await until(`!!document.querySelector('.nav')`, 20000);
+const keptOther = await until(`document.body.textContent.includes('账号里的追更书')`, 15000);
+await sleep(600);
+const cw2StillGone = !(await ev(`document.body.textContent.includes('书 cw2')`));
+check(
+  '取消追更写进账号夹，重载后不会回来',
+  keptOther && cw2StillGone,
+  `body=${await ev(`(document.body.textContent || '').slice(0, 120)`)}`,
+);
 
 /* --- 结果 -------------------------------------------------------- */
 await sleep(500);

@@ -158,10 +158,11 @@ check('the built-in source claims everything it has', s.caps, {
   promote: true,
   hotTags: true,
   account: true,
-  /* The built-in source has one flat favourites list; folders are a script
-     source capability (`favoriteFolders`). */
+  /* The built-in source has one flat favourites list; folders and the
+     account-backed follow folder are script source capabilities. */
   favoriteFolders: false,
   history: true,
+  follows: false,
   /* The line list lives in the script source: the built-in one has a single
      address baked in at build time. */
   lines: false,

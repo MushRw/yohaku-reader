@@ -532,6 +532,21 @@ export class ScriptSource implements Source {
     return this.invoke<unknown>('history', [req]).then((raw) => this.pageOf(raw, '阅读记录'));
   }
 
+  follows(req: PageRequest): Promise<AlbumPage> {
+    if (!this.caps.follows) this.unsupported('follows');
+    return this.invoke<unknown>('follows', [req]).then((raw) => this.pageOf(raw, '追更'));
+  }
+
+  async follow(albumId: string): Promise<void> {
+    if (!this.caps.follows) this.unsupported('follow');
+    await this.invoke('follow', [albumId]);
+  }
+
+  async unfollow(albumId: string): Promise<void> {
+    if (!this.caps.follows) this.unsupported('unfollow');
+    await this.invoke('unfollow', [albumId]);
+  }
+
   async toggleFavorite(id: string): Promise<{ added: boolean | null; message: string }> {
     if (!this.caps.account) this.unsupported('toggleFavorite');
     const raw = (await this.invoke<unknown>('toggleFavorite', [id])) as

@@ -61,6 +61,7 @@ check('caps default to false', parsed.caps.categories, false);
 check('favourite folders default off', parsed.caps.favoriteFolders, false);
 check('schedule defaults off', parsed.caps.schedule, false);
 check('history defaults off', parsed.caps.history, false);
+check('follows defaults off', parsed.caps.follows, false);
 check('declared caps survive', [parsed.caps.latest, parsed.caps.search], [true, true]);
 check('image hosts default to the request hosts', parsed.imageHosts, undefined);
 check('image mirrors default to none', parsed.imageMirrors, undefined);

@@ -392,6 +392,172 @@ function pageOf(items, page) {
   };
 }
 
+
+/* ---- 追更：账号收藏夹里的「追更」夹 ------------------------------- */
+
+/**
+ * 追更夹的名字。
+ *
+ * 站点没有现成的「追更」概念（`/album_tracking` 是另一套通知设置），这里
+ * 用账号的收藏夹承载：同一账号换设备登录看到的是同一个夹，用户在站点上
+ * 收藏页里也能看到它。名字换了等于换了一份列表，所以固定成这一个。
+ */
+const FOLLOW_FOLDER = '追更';
+
+/**
+ * `/favorite` 响应里顺手带回来的 `folder_list`：`{ FID, name, count? }`。
+ * `favoriteFolders()` 和追更夹查找共用，字段的两种写法都认。
+ */
+function parseFolderList(payload) {
+  const rows = payload && Array.isArray(payload.folder_list) ? payload.folder_list : [];
+  const out = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (!row) continue;
+    const id = text(row.FID !== undefined && row.FID !== null ? row.FID : row.id);
+    const name = text(row.name || row.folder_name);
+    if (!id || !name) continue;
+    const folder = { id: id, name: name };
+    const count = Number(row.count);
+    if (row.count !== undefined && isFinite(count)) folder.count = count;
+    out.push(folder);
+  }
+  return out;
+}
+
+/** 站点没有单独的收藏夹列表接口：取第一页收藏时响应会带上 `folder_list`。 */
+async function readFolders() {
+  const payload = await get('favorite', { page: 1, folder_id: '', o: 'mr' });
+  return parseFolderList(payload);
+}
+
+async function findFollowFolder() {
+  const folders = await readFolders();
+  for (let i = 0; i < folders.length; i++) {
+    if (folders[i].name === FOLLOW_FOLDER) return folders[i];
+  }
+  return null;
+}
+
+/**
+ * 收藏夹编辑的统一回应检查。
+ *
+ * 官方客户端读的是解密后的 `data.status === 'ok'` 与 `data.msg`；有的环境
+ * 可能把 status/msg 放在顶层，或者只给数字 code。只认「明确失败」，其余
+ * 当作成功，避免把一条没有 status 的成功响应误判成失败。
+ */
+function folderEditResult(payload, fallback) {
+  const top = payload && typeof payload === 'object' ? payload : {};
+  const body = top.data && typeof top.data === 'object' ? top.data : top;
+  const status = text(body.status).toLowerCase();
+  if (status && status !== 'ok' && status !== 'success' && status !== '1') {
+    throw new Error(text(body.msg || body.errorMsg) || fallback);
+  }
+  if (body.code !== undefined && isFinite(Number(body.code))) {
+    const code = Number(body.code);
+    if (code !== 0 && code !== 200) throw new Error(text(body.errorMsg || body.msg) || fallback);
+  }
+  if (top.code !== undefined && isFinite(Number(top.code))) {
+    const code = Number(top.code);
+    if (code !== 0 && code !== 200) throw new Error(text(top.errorMsg || top.msg) || fallback);
+  }
+  return body;
+}
+
+async function folderEdit(type, fields) {
+  /* 官方客户端四个字段总是全带（不用的传空串）；后端按表单字段取值，
+     缺键和空串在有些分支里不等价，跟着它的形状走最稳。 */
+  const form = { type: type, folder_id: '', folder_name: '', aid: '' };
+  for (const key in fields) form[key] = fields[key];
+  return folderEditResult(await post('favorite_folder', form), '收藏夹操作失败');
+}
+
+/** 只有第一次追更才建夹：只读追更列表不该在账号里凭空多出一个空夹。 */
+async function ensureFollowFolder() {
+  const found = await findFollowFolder();
+  if (found) return found;
+  await folderEdit('add', { folder_name: FOLLOW_FOLDER });
+  const created = await findFollowFolder();
+  if (!created) throw new Error('追更收藏夹创建失败');
+  return created;
+}
+
+/**
+ * 这一本在不在某个收藏夹里。
+ *
+ * `/favorite` 是分页的，追更夹可能不止一页；有 `total` 就按它收尾，没有就
+ * 在遇到空页/不满一页时停，最多翻 20 页（避免 total 缺失时打出无限请求）。
+ */
+async function folderHas(folderId, albumId) {
+  const target = text(albumId);
+  let seen = 0;
+  for (let page = 1; page <= 20; page++) {
+    const payload = await get('favorite', { page: page, folder_id: text(folderId), o: 'mr' });
+    const rows = listOf(payload);
+    if (rows.length === 0) return false;
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i] && text(rows[i].id) === target) return true;
+    }
+    seen += rows.length;
+    const total = payload && payload.total !== undefined ? Number(payload.total) : NaN;
+    if (isFinite(total) && total > 0 && seen >= total) return false;
+    if ((!isFinite(total) || total <= 0) && rows.length < 20) return false;
+  }
+  return false;
+}
+
+/**
+ * `/favorite` 的原始开关。
+ *
+ * 线上 2.1.12 有时只回 `type` 不回 `msg`，有时只回一句话；官方客户端按
+ * `add/edit/move` 都算已收藏、`remove` 算取消。解析集中在追更和
+ * `toggleFavorite` 两处共用，免得清单再漏一种写法。
+ */
+async function favoriteToggleRaw(id) {
+  const payload = await post('favorite', { aid: text(id) });
+  const data = payload && typeof payload === 'object' ? payload : {};
+  const type = text(data.type).toLowerCase();
+  const message = text(data.msg || data.message).trim();
+  let added = null;
+  if (type === 'add' || type === 'edit' || type === 'move') added = true;
+  else if (type === 'del' || type === 'remove') added = false;
+  else if (/取消|移除/.test(message)) added = false;
+  else if (/(加入|已收藏|收藏成功)/.test(message)) added = true;
+  return { added: added, removed: added === false, message: message };
+}
+
+/**
+ * 保证这一本在收藏里，且不把本来已收藏的书误删。
+ *
+ * 官方流程「收藏 → 选收藏夹 → move」：`/favorite_folder type=move` 搬的是
+ * 收藏记录，所以先确认收藏状态。`/album` 的 `is_favorite` 不总带，未知时
+ * 靠 toggle 的回声兜底：它若说「取消了」，说明刚才误删了已有收藏，再调一次
+ * 加回来。
+ */
+async function ensureFavorited(id) {
+  let known = undefined;
+  try {
+    const album = await get('album', { id: id });
+    if (album && typeof album.is_favorite === 'boolean') known = album.is_favorite;
+  } catch (error) {
+    /* 详情拿不到就当未知，后面用 toggle 的反向回声兜底 */
+  }
+  if (known === true) return;
+  const first = await favoriteToggleRaw(id);
+  if (first.removed) {
+    const second = await favoriteToggleRaw(id);
+    if (second.removed) throw new Error('加入收藏失败');
+  }
+}
+
+async function moveIntoFolder(albumId, folder) {
+  await folderEdit('move', {
+    folder_id: folder.id,
+    folder_name: folder.name,
+    aid: text(albumId),
+  });
+}
+
 ({
 
   /**
@@ -717,21 +883,66 @@ function pageOf(items, page) {
    */
   async favoriteFolders() {
     if (!readSession()) return [];
-    const payload = await get('favorite', { page: 1, folder_id: '', o: 'mr' });
-    const rows = payload && Array.isArray(payload.folder_list) ? payload.folder_list : [];
-    const out = [];
-    for (let i = 0; i < rows.length; i++) {
-      const row = rows[i];
-      if (!row) continue;
-      const id = text(row.FID !== undefined && row.FID !== null ? row.FID : row.id);
-      const name = text(row.name || row.folder_name);
-      if (!id || !name) continue;
-      const folder = { id: id, name: name };
-      const count = Number(row.count);
-      if (row.count !== undefined && isFinite(count)) folder.count = count;
-      out.push(folder);
+    return readFolders();
+  },
+
+  /* ---- 追更夹：账号收藏夹里名为「追更」的那一个 ---------------------- */
+
+  /**
+   * 追更列表：收藏夹「追更」里的条目。
+   *
+   * 没登录或还没建夹时是空页而不是错误——新设备第一次登录、夹子还没被
+   * 创建时，追更本来就是空的。第一次 `follow()` 会建夹。
+   */
+  async follows(req) {
+    if (!readSession()) return { items: [], next: undefined };
+    const folder = await findFollowFolder();
+    if (!folder) return { items: [], next: undefined };
+    const page = Math.max(1, Math.trunc((req && req.index) || 1));
+    const payload = await get('favorite', { page: page, folder_id: folder.id, o: 'mr' });
+    const rows = listOf(payload);
+    const result = pageOf(rows, page);
+    const total = payload && payload.total !== undefined ? Number(payload.total) : undefined;
+    if (total !== undefined && isFinite(total)) result.total = total;
+    return result;
+  },
+
+  /**
+   * 追更一本：确保它在收藏夹「追更」里。
+   *
+   * 顺序跟着官方客户端走：夹子不存在先建 → 已在夹里就结束 → 不在夹里先
+   * 收藏（`is_favorite` 已知已收藏就跳过，避免开关把已有收藏删掉）→ move。
+   * 幂等：已经在夹里时不会重新收藏或改文件夹。
+   */
+  async follow(albumId) {
+    if (!readSession()) throw new Error('请先登录后再追更');
+    const id = text(albumId);
+    if (!id) throw new Error('缺少作品编号');
+    const folder = await ensureFollowFolder();
+    if (await folderHas(folder.id, id)) return;
+    await ensureFavorited(id);
+    await moveIntoFolder(id, folder);
+  },
+
+  /**
+   * 取消追更：从收藏夹「追更」移出。
+   *
+   * 站点没有「只移出夹子」的接口，只能取消收藏，所以先确认它确实在追更夹
+   * 里再取消；不在夹里（别的设备已经取消过）就什么都不做，避免把一本用户
+   * 单独收藏的书重新开关一次。
+   */
+  async unfollow(albumId) {
+    if (!readSession()) return;
+    const id = text(albumId);
+    if (!id) return;
+    const folder = await findFollowFolder();
+    if (!folder) return;
+    if (!(await folderHas(folder.id, id))) return;
+    const res = await favoriteToggleRaw(id);
+    if (res.added === true) {
+      /* 服务器说这一下反而加上了收藏（收藏状态与夹子不一致），再调一次取消 */
+      await favoriteToggleRaw(id);
     }
-    return out;
   },
 
   /**
@@ -758,20 +969,10 @@ function pageOf(items, page) {
    * `null`——界面据此说「状态未确认」，而不是把一个被拒绝的请求画成成功。
    */
   async toggleFavorite(id) {
-    const payload = await post('favorite', { aid: text(id) });
-    const data = payload || {};
-    const type = text(data.type);
-    const message = text(data.msg).trim();
-
-    let added = null;
-    if (type === 'add') added = true;
-    else if (type === 'del') added = false;
-    else if (/取消/.test(message)) added = false;
-    else if (/(加入|已收藏|收藏成功)/.test(message)) added = true;
-
+    const res = await favoriteToggleRaw(id);
     return {
-      added: added,
-      message: message || (added === true ? '已加入收藏' : added === false ? '已取消收藏' : ''),
+      added: res.added,
+      message: res.message || (res.added === true ? '已加入收藏' : res.added === false ? '已取消收藏' : ''),
     };
   },
 

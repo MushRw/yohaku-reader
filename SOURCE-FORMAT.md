@@ -79,6 +79,7 @@ node scripts/pack-source.mjs examples/demo out/demo.ysrc
 | `account` | 图源设置里出现「账号」：登录、退出、收藏 |
 | `favoriteFolders` | 收藏页顶部出现收藏夹切换（需同时声明 `account`） |
 | `history` | 书架「最近阅读」里补出账号的云端阅读记录（需同时声明 `account`） |
+| `follows` | 书架「追更」改从账号里专门的「追更」收藏夹读写，换设备登录也能看到（需同时声明 `account`） |
 
 没声明的能力，对应的入口不会出现；声明了却没实现，调用时会报「没有实现 xxx」。
 
@@ -149,6 +150,11 @@ favoriteFolders()              -> [{ id, name, count? }]
 
 /* 只有声明了 caps.history 才需要（没登录时返回空列表） */
 history(req)                   -> { items, total?, next? }
+
+/* 只有声明了 caps.follows 才需要（追更存在账号的专门收藏夹里） */
+follows(req)                   -> { items, total?, next? }   // 追更夹里的作品
+follow(albumId)                -> undefined                  // 幂等：加进夹（夹不存在时创建）
+unfollow(albumId)              -> undefined                  // 幂等：移出夹；不在夹里时不动收藏
 ```
 
 `signIn` 抛出的错误会被原样显示给用户，所以抛服务器自己的话（「无效的用户名和
@@ -157,6 +163,11 @@ history(req)                   -> { items, total?, next? }
 
 `toggleFavorite` 返回 `added: null` 表示服务器没说清是加还是取消——界面会照实
 说「状态未确认」，而不是把一个被拒绝的请求画成成功。
+
+`follows` 的三件事是一组：`follow(albumId)` 要把作品放进账号里一个固定的追更收藏夹
+（夹名由源自己定，如「追更」；第一次追更时才创建），已经在夹里时什么也不做；
+`unfollow(albumId)` 从夹里移出，不在夹里时也不要去动用户自己的收藏开关。
+没登录时 `follows` 返回空列表、`follow` 抛错（或按源的能力拒绝）。
 
 `req` 是 `{ index, cursor }`。`index` 从 1 开始；`cursor` 是上一页返回的 `next`，
 怎么用完全由源决定（页码、offset、不透明的 token 都行）。

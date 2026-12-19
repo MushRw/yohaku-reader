@@ -66,6 +66,20 @@ const ALBUM = {
 
 const requests = [];
 
+/** 假收藏夹状态：追更测试要在同一台假站点上真的建夹、收藏、移夹、取消。 */
+const favState = {
+  folders: [
+    { FID: '12', name: '图集', count: 4 },
+    { FID: '7', name: '默认' },
+  ],
+  favorites: new Map([['1033833', { id: '1033833', folderId: '' }]]),
+  nextFolderId: 100,
+};
+const fakeAlbum = (id) =>
+  id === '1033833'
+    ? ALBUM
+    : { id, name: '已收藏的书 ' + id, author: '某人', image: '', total_photos: 1 };
+
 /**
  * 源自己的盒子，跨调用保留。
  *
@@ -133,7 +147,14 @@ const host = {
       }
       return reply({ total: 2, content: [ALBUM] });
     }
-    if (path === '/album') return reply({ ...ALBUM, series: [{ id: '1033833', name: '' }] });
+    if (path === '/album') {
+      const id = new URL(url).searchParams.get('id') || ALBUM.id;
+      return reply({
+        ...fakeAlbum(id),
+        is_favorite: favState.favorites.has(String(id)),
+        series: [{ id, name: '' }],
+      });
+    }
     if (path === '/chapter') return reply({ series: [{ id: '1033833', name: '第 1 话' }, { id: '1033978', name: '第 2 话' }] });
     if (path === '/login') {
       /* 登录必须匿名：带着旧会话去登录，服务器会说「你已经是这个人了」。 */
@@ -155,22 +176,48 @@ const host = {
       }
       return reply(['标签A', '标签B']);
     }
+    if (path === '/favorite_folder') {
+      if (headers.Authorization !== 'Bearer jwt-abc' || headers.Cookie !== 'AVS=avs-1') {
+        return { status: 401, headers: {}, body: JSON.stringify({ errorMsg: '请先登录' }) };
+      }
+      if (method === 'POST') {
+        const type = form && form.type;
+        if (type === 'add') {
+          if (favState.folders.some((f) => f.name === form.folder_name)) {
+            return reply({ status: 'error', msg: '文件夹名称重复' });
+          }
+          favState.folders.push({ FID: String(favState.nextFolderId++), name: form.folder_name });
+          return reply({ status: 'ok', msg: '已新增收藏夹' });
+        }
+        if (type === 'move') {
+          const row = favState.favorites.get(String(form.aid));
+          if (!row) return reply({ status: 'error', msg: '尚未收藏' });
+          row.folderId = String(form.folder_id);
+          return reply({ status: 'ok', msg: '已移入收藏夹' });
+        }
+      }
+      return reply({ status: 'error', msg: '不支持的收藏夹操作' });
+    }
     if (path === '/favorite') {
       /* 收藏是登录态接口：两个头缺一不可。 */
       if (headers.Authorization !== 'Bearer jwt-abc' || headers.Cookie !== 'AVS=avs-1') {
         return { status: 401, headers: {}, body: JSON.stringify({ errorMsg: '请先登录' }) };
       }
       if (method === 'POST') {
-        return reply({ type: 'del', msg: '已取消收藏' });
+        const aid = String(form && form.aid);
+        if (favState.favorites.has(aid)) {
+          favState.favorites.delete(aid);
+          return reply({ type: 'del', msg: '已取消收藏' });
+        }
+        favState.favorites.set(aid, { id: aid, folderId: '' });
+        return reply({ type: 'add', msg: '已加入收藏' });
       }
+      const folderId = new URL(url).searchParams.get('folder_id') || '';
+      const rows = [...favState.favorites.values()].filter((row) => row.folderId === folderId);
       return reply({
-        total: 3,
-        content: [ALBUM],
-        folder_list: [
-          { FID: '12', name: '图集', count: 4 },
-          { FID: 7, name: '默认' },
-          { FID: '', name: '全部' },
-        ],
+        total: rows.length,
+        content: rows.map((row) => fakeAlbum(row.id)),
+        folder_list: [...favState.folders, { FID: '', name: '全部' }],
       });
     }
     if (path === '/comic_read') {
@@ -283,6 +330,14 @@ check('线路表只拉一次', bootstrapCalls, 1);
 check('没登录时没有账号', await source.account(), null);
 check('没登录时收藏是空列表', (await source.favorites({ index: 1 })).items, []);
 check('没登录时没有收藏夹', await source.favoriteFolders(), []);
+check('没登录时追更列表为空', (await source.follows({ index: 1 })).items, []);
+let followSignedOut = '';
+try {
+  await source.follow('1033833');
+} catch (error) {
+  followSignedOut = error.message;
+}
+check('没登录时追更报错', followSignedOut, '请先登录后再追更');
 const watchBefore = requests.filter((r) => r.url.includes('/watch_list')).length;
 check('没登录时没有云端阅读记录', (await source.history({ index: 1 })).items, []);
 check(
@@ -342,8 +397,59 @@ const folderCall = [...requests].reverse().find((r) => r.url.includes('/favorite
 check('按收藏夹取收藏带上 folder_id', /[?&]folder_id=12(&|$)/.test(folderCall.url), true);
 
 const toggled = await source.toggleFavorite('1033833');
-check('取消收藏从 msg 读出来', toggled.added, false);
+check('收藏是开关：已收藏再点取消', toggled.added, false);
 check('取消收藏带原话', toggled.message, '已取消收藏');
+check('开关真的把收藏删了', favState.favorites.has('1033833'), false);
+
+/* --- 追更：账号收藏夹里名为「追更」的夹 ---------------------------- */
+check('站点清单声明了账号追更夹', MANIFEST.caps.follows, true);
+check('还没建追更夹时追更列表为空', (await source.follows({ index: 1 })).items, []);
+
+const postCount = () => requests.filter((r) => r.method === 'POST').length;
+const beforeFollow = postCount();
+await source.follow('1033833');
+const followFolder = favState.folders.find((f) => f.name === '追更');
+check('首次追更建了「追更」收藏夹', Boolean(followFolder), true);
+const createCall = requests.find((r) => r.url.endsWith('/favorite_folder') && r.form?.type === 'add');
+check('建夹请求带夹名', createCall?.form, { type: 'add', folder_id: '', folder_name: '追更', aid: '' });
+const moveCall = requests.find((r) => r.url.endsWith('/favorite_folder') && r.form?.type === 'move');
+check(
+  '移入追更夹的请求带夹 id/名与作品 id',
+  moveCall?.form?.folder_id === followFolder?.FID &&
+    moveCall?.form?.folder_name === '追更' &&
+    moveCall?.form?.aid === '1033833',
+  true,
+);
+check('追更时把书加入收藏并移进夹', favState.favorites.get('1033833')?.folderId, followFolder?.FID);
+check('首次追更写请求：建夹 + 收藏 + 移夹', postCount() - beforeFollow, 3);
+
+const followed = await source.follows({ index: 1 });
+check('追更列表返回追更夹里的书', followed.items.map((i) => i.id), ['1033833']);
+check('追更条目带来源', followed.items[0].source, 'site');
+
+/* 已经追更的书再读下一章：不能再 toggle 一次把它取消掉。 */
+const beforeRepeat = postCount();
+await source.follow('1033833');
+check('重复追更不发写请求', postCount() - beforeRepeat, 0);
+
+/* 已收藏但在别的夹里：直接 move 进追更夹，不能先 toggle 把它取消。 */
+favState.favorites.set('555', { id: '555', folderId: '' });
+const togglesBeforeOther = requests.filter((r) => r.url.endsWith('/favorite') && r.method === 'POST').length;
+await source.follow('555');
+check(
+  '已收藏的书追更时不再 toggle',
+  requests.filter((r) => r.url.endsWith('/favorite') && r.method === 'POST').length,
+  togglesBeforeOther,
+);
+check('已收藏的书被移进追更夹', favState.favorites.get('555')?.folderId, followFolder?.FID);
+
+await source.unfollow('1033833');
+check('取消追更把书移出收藏夹', favState.favorites.has('1033833'), false);
+const afterUnfollow = await source.follows({ index: 1 });
+check('取消追更后列表只剩另一本', afterUnfollow.items.map((i) => i.id), ['555']);
+const beforeNoop = postCount();
+await source.unfollow('1033833');
+check('不在追更夹里的书取消追更不发写请求', postCount() - beforeNoop, 0);
 
 await source.signOut();
 check('退出后没有账号', await source.account(), null);

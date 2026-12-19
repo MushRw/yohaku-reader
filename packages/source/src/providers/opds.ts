@@ -60,6 +60,7 @@ const CAPS: SourceCaps = {
   account: false,
   favoriteFolders: false,
   history: false,
+  follows: false,
   lines: false,
 };
 

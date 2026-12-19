@@ -11,10 +11,20 @@
  * thirty series, three requests at a time, once every six hours. A failure
  * keeps the old number rather than dropping the reminder — a dead line is not
  * news that the comic ended.
+ *
+ * ## The account folder
+ *
+ * When the active source declares `caps.follows`, the membership lives in the
+ * account: a dedicated favourites folder named "追更" (created by the first
+ * follow). Local rows stay as the reminder cache and as the offline fallback;
+ * `syncFollowCloud()` reconciles them with that folder — rows the account
+ * dropped elsewhere are removed, rows the account has that this device lacks
+ * are added, and rows this device followed while signed out are pushed into
+ * the folder instead of being discarded.
  */
 
 import { chapterDelta, seriesSnapshot } from '@yohaku/site';
-import { getSource } from '@yohaku/source';
+import { getSource, listSources, type Source, type SourcedSummary } from '@yohaku/source';
 import { useEffect, useState } from 'react';
 import { activeSource } from './active';
 import { DEFAULT_SOURCE, storageId } from './keys';
@@ -47,6 +57,15 @@ export interface FollowEntry {
   seenAt: number;
   /** Last successful background check. */
   checkedAt: number;
+  /**
+   * 已经在账号的「追更」收藏夹里。
+   *
+   * Absent means the row exists only on this device: followed while signed
+   * out, before the source supported accounts, or the push to the folder has
+   * not succeeded yet. Only rows with this flag are removed when the account
+   * folder no longer has them; local-only rows are migrated instead.
+   */
+  cloud?: boolean;
 }
 
 const KEY = 'yohaku.follows';
@@ -84,18 +103,22 @@ function persist(list: FollowEntry[]): void {
 }
 
 /**
- * Keep the newest `MAX` rows.
+ * Keep the newest `MAX` local rows.
  *
  * Rows with a pending reminder are evicted last: dropping one would silently
- * swallow the only reason the user would open the shelf.
+ * swallow the only reason the user would open the shelf. Account-backed rows
+ * are never evicted here: the folder's size is the account's decision, and a
+ * local cap dropping them would make the next sync put them straight back.
  */
 function trim(list: FollowEntry[]): FollowEntry[] {
-  if (list.length <= MAX) return list;
-  const sorted = [...list].sort((a, b) => {
+  const cloud = list.filter((entry) => entry.cloud);
+  const local = list.filter((entry) => !entry.cloud);
+  if (local.length <= MAX) return [...cloud, ...local];
+  const sorted = [...local].sort((a, b) => {
     if ((a.added > 0) !== (b.added > 0)) return a.added > 0 ? -1 : 1;
     return b.seenAt - a.seenAt;
   });
-  return sorted.slice(0, MAX);
+  return [...cloud, ...sorted.slice(0, MAX)];
 }
 
 export function readFollows(): FollowEntry[] {
@@ -128,7 +151,10 @@ export function followAlbum(
     const entry = list[index];
     /* Re-opening the same chapter a minute later is not news, and every write
        wakes the tab badge and the shelf. */
-    if (now - entry.seenAt < 60_000 && entry.reading === (opts.chapter || entry.reading)) return;
+    if (now - entry.seenAt < 60_000 && entry.reading === (opts.chapter || entry.reading)) {
+      scheduleFollowPush(origin, id);
+      return;
+    }
     list[index] = {
       ...entry,
       name: entry.name || opts.name || '',
@@ -150,6 +176,8 @@ export function followAlbum(
     });
   }
   persist(trim(list));
+  /* 写进账号的追更夹是后台的事：离线阅读不该等一次网络往返才进列表。 */
+  scheduleFollowPush(origin, id);
 }
 
 /**
@@ -188,6 +216,7 @@ export function markFollowSeen(
       checkedAt: Date.now(),
     });
     persist(trim(list));
+    scheduleFollowPush(origin, id);
     return;
   }
   const entry = list[index];
@@ -203,12 +232,207 @@ export function markFollowSeen(
   persist(list);
 }
 
-export function unfollow(id: string, source: string = DEFAULT_SOURCE): void {
-  const list = load();
-  const next = list.filter(
-    (entry) => !(entry.id === id && (entry.source ?? DEFAULT_SOURCE) === source),
+/* ------------------------------------------------------------------ */
+/* Account-backed follows                                              */
+/* ------------------------------------------------------------------ */
+
+type CloudSource = Source & {
+  follows: NonNullable<Source['follows']>;
+  follow: NonNullable<Source['follow']>;
+  unfollow: NonNullable<Source['unfollow']>;
+};
+
+function canFollowInAccount(source: Source | undefined): source is CloudSource {
+  return Boolean(
+    source &&
+      source.caps.follows &&
+      typeof source.follows === 'function' &&
+      typeof source.follow === 'function' &&
+      typeof source.unfollow === 'function',
   );
-  if (next.length !== list.length) persist(next);
+}
+
+/** Ask the source itself, not the app's cache: follows span every source. */
+async function signedIn(source: Source): Promise<boolean> {
+  if (!source.caps.account || typeof source.account !== 'function') return false;
+  try {
+    return (await source.account()) !== null;
+  } catch {
+    return false;
+  }
+}
+
+function followIndex(list: FollowEntry[], sourceId: string, id: string): number {
+  return list.findIndex(
+    (entry) => entry.id === id && (entry.source ?? DEFAULT_SOURCE) === sourceId,
+  );
+}
+
+function markCloud(sourceId: string, id: string, cloud: boolean): void {
+  const list = load();
+  const index = followIndex(list, sourceId, id);
+  if (index < 0) return;
+  if (Boolean(list[index].cloud) === cloud) return;
+  list[index] = { ...list[index], cloud };
+  persist(list);
+}
+
+/*
+ * Pushes run one at a time, off the caller's path. A script source is one VM
+ * behind one serial queue: firing thirty migration pushes at once would put
+ * every cover/detail call behind them. One by one, each finishes in a few
+ * round trips and the shelf can still be used meanwhile.
+ */
+const pushJobs = new Map<string, Promise<void>>();
+let pushChain: Promise<void> = Promise.resolve();
+
+function queueFollowPush(source: CloudSource, albumId: string): void {
+  const key = storageId(source.id, albumId);
+  if (pushJobs.has(key)) return;
+  const job = pushChain
+    .then(async () => {
+      if (!(await signedIn(source))) return;
+      const entry = load().find(
+        (row) => row.id === albumId && (row.source ?? DEFAULT_SOURCE) === source.id,
+      );
+      if (!entry || entry.cloud) return;
+      await source.follow(albumId);
+      markCloud(source.id, albumId, true);
+    })
+    .catch(() => {
+      /* Offline or refused: the row stays local and the next sync or chapter
+         open tries again. */
+    })
+    .finally(() => {
+      pushJobs.delete(key);
+    });
+  pushChain = job;
+  pushJobs.set(key, job);
+}
+
+function scheduleFollowPush(sourceId: string, albumId: string): void {
+  const source = getSource(sourceId);
+  if (canFollowInAccount(source)) queueFollowPush(source, albumId);
+}
+
+/** Every album in the account's follow folder, across its pages. */
+async function readAllFollows(source: CloudSource): Promise<SourcedSummary[]> {
+  const out: SourcedSummary[] = [];
+  for (let page = 1; page <= 20; page++) {
+    const result = await source.follows({ index: page });
+    const rows = result.items ?? [];
+    if (rows.length === 0) break;
+    out.push(...rows);
+    if (result.total !== undefined && out.length >= result.total) break;
+    if (!result.next) break;
+  }
+  return out;
+}
+
+function cloudEntry(sourceId: string, summary: SourcedSummary): FollowEntry {
+  return {
+    id: String(summary.id),
+    source: sourceId,
+    name: String(summary.name ?? ''),
+    total: 0,
+    lastChapter: '',
+    added: 0,
+    addedChapter: '',
+    reading: '',
+    /* Never opened here: keep it behind rows actually read on this device
+       until the reader opens it and the ordinary follow write raises it. */
+    seenAt: 0,
+    checkedAt: 0,
+    cloud: true,
+  };
+}
+
+/**
+ * Reconcile local follow rows with each signed-in account's follow folder.
+ *
+ * A failed listing is skipped rather than read as an empty folder: a dead line
+ * is not news that the reader unfollowed everything. Rows that never reached
+ * the account (read while signed out, or from before the folder existed) are
+ * queued into it instead of being deleted.
+ */
+async function syncFollowCloud(): Promise<void> {
+  for (const source of listSources()) {
+    if (!canFollowInAccount(source)) continue;
+    if (!(await signedIn(source))) continue;
+
+    let remoteRows: SourcedSummary[];
+    try {
+      remoteRows = await readAllFollows(source);
+    } catch {
+      continue;
+    }
+
+    const remote = new Map<string, SourcedSummary>();
+    for (const row of remoteRows) remote.set(String(row.id), row);
+
+    let list = load();
+    let changed = false;
+
+    /* Membership the account no longer has was unfollowed somewhere else. */
+    const kept = list.filter((entry) => {
+      if ((entry.source ?? DEFAULT_SOURCE) !== source.id) return true;
+      if (!entry.cloud) return true;
+      return remote.has(entry.id);
+    });
+    if (kept.length !== list.length) {
+      list = kept;
+      changed = true;
+    }
+
+    /* What the account has: add missing rows, mark local rows as in-folder. */
+    for (const [id, row] of remote) {
+      const index = followIndex(list, source.id, id);
+      if (index >= 0) {
+        const entry = list[index];
+        const name = entry.name || String(row.name ?? '');
+        if (!entry.cloud || name !== entry.name) {
+          list[index] = { ...entry, cloud: true, name };
+          changed = true;
+        }
+      } else {
+        list.push(cloudEntry(source.id, row));
+        changed = true;
+      }
+    }
+
+    /* Local-only rows migrate into the folder, not into the bin. */
+    for (const entry of list) {
+      if ((entry.source ?? DEFAULT_SOURCE) !== source.id) continue;
+      if (!entry.cloud && !remote.has(entry.id)) queueFollowPush(source, entry.id);
+    }
+
+    const trimmed = trim(list);
+    if (changed || trimmed.length !== load().length) persist(trimmed);
+  }
+}
+
+/**
+ * 取消追更。账号里有的条目先在账号夹里移除，成功后才删本机行；失败保留
+ * 行并返回 false，界面据此如实提示，避免下一次同步又把它从夹里捡回来。
+ */
+export async function unfollow(id: string, sourceId: string = DEFAULT_SOURCE): Promise<boolean> {
+  const list = load();
+  const index = followIndex(list, sourceId, id);
+  if (index < 0) return true;
+  const entry = list[index];
+  const source = getSource(sourceId);
+  if (entry.cloud && canFollowInAccount(source)) {
+    try {
+      if (await signedIn(source)) await source.unfollow(id);
+    } catch {
+      return false;
+    }
+  }
+  const next = load().filter(
+    (row) => !(row.id === id && (row.source ?? DEFAULT_SOURCE) === sourceId),
+  );
+  if (next.length !== load().length) persist(next);
+  return true;
 }
 
 async function runPool<T>(items: T[], size: number, worker: (item: T) => Promise<void>): Promise<void> {
@@ -243,6 +467,14 @@ export function syncFollows(force = false): Promise<number> {
 let inflight: Promise<number> | null = null;
 
 async function runSync(force: boolean): Promise<number> {
+  /* Membership first: on a fresh device the local list is empty until this
+     pulls the account's folder, and a server-side unfollow should be gone
+     before the chapter check decides what is due. */
+  try {
+    await syncFollowCloud();
+  } catch {
+    /* The local shelf is still a complete answer for this device. */
+  }
   const now = Date.now();
   const list = load();
   if (list.length === 0) return 0;
@@ -348,9 +580,15 @@ export function useFollowSync(delayMs = 4000): void {
     };
     const timer = window.setTimeout(run, delayMs);
     window.addEventListener('yohaku:online', run);
+    /* Signing in or out changes whose folder the shelf mirrors; the badge must
+       not wait for the next launch to notice. */
+    window.addEventListener('yohaku:account', run);
+    window.addEventListener('yohaku:active', run);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener('yohaku:online', run);
+      window.removeEventListener('yohaku:account', run);
+      window.removeEventListener('yohaku:active', run);
     };
   }, [delayMs]);
 }
