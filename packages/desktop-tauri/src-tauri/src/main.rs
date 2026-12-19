@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::collections::HashMap;
+use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -9,6 +10,7 @@ use std::time::Duration;
 use base64::Engine as _;
 use serde::Serialize;
 use tiny_http::{Header, Response, Server};
+use zip::ZipArchive;
 
 /// Real-browser user agent. Some endpoints are picky about obviously non-browser
 /// agents, and this keeps the desktop build looking the same as Android's WebView.
@@ -261,9 +263,6 @@ fn under_granted_root(path: &Path) -> bool {
 }
 
 const IMAGE_EXTS: [&str; 9] = ["jpg", "jpeg", "png", "webp", "avif", "gif", "bmp", "jxl", "heic"];
-/* Archives are recognised but not listed yet (see `yohaku_local_scan`); the
-   constant stays so the next step is a change here, not a re-discovery. */
-#[allow(dead_code)]
 const ARCHIVE_EXTS: [&str; 2] = ["cbz", "zip"];
 
 fn extension_of(path: &Path) -> String {
@@ -277,7 +276,6 @@ fn is_image(path: &Path) -> bool {
     IMAGE_EXTS.contains(&extension_of(path).as_str())
 }
 
-#[allow(dead_code)]
 fn is_archive(path: &Path) -> bool {
     ARCHIVE_EXTS.contains(&extension_of(path).as_str())
 }
@@ -443,6 +441,179 @@ fn chapters_of(base: &Path, book: &Path, title: &str) -> Vec<LocalChapter> {
     chapters
 }
 
+/* ------------------------------------------------------------------ */
+/* Archives (CBZ / zip)                                                */
+/* ------------------------------------------------------------------ */
+
+/**
+ * `p10.jpg` after `p2.jpg`, the way a person numbers pages.
+ *
+ * Plain lexicographic order puts all the `1x` pages before `2`, which is the
+ * bug every folder-per-page archive shows first. Digit runs are compared by
+ * numeric value; everything else is compared lowercased.
+ */
+fn natural_tokens(value: &str) -> Vec<(bool, String)> {
+    let lower = value.to_lowercase();
+    let mut out: Vec<(bool, String)> = Vec::new();
+    let mut is_digit: Option<bool> = None;
+    let mut current = String::new();
+    for ch in lower.chars() {
+        let digit = ch.is_ascii_digit();
+        if let Some(previous) = is_digit {
+            if previous != digit {
+                out.push((previous, std::mem::take(&mut current)));
+            }
+        }
+        is_digit = Some(digit);
+        current.push(ch);
+    }
+    if let Some(previous) = is_digit {
+        out.push((previous, current));
+    }
+    out
+}
+
+fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    let left = natural_tokens(a);
+    let right = natural_tokens(b);
+    for (x, y) in left.iter().zip(right.iter()) {
+        if x.0 != y.0 {
+            return x.1.cmp(&y.1);
+        }
+        let order = if x.0 {
+            let xs = x.1.trim_start_matches('0');
+            let ys = y.1.trim_start_matches('0');
+            xs.len().cmp(&ys.len()).then_with(|| xs.cmp(ys))
+        } else {
+            x.1.cmp(&y.1)
+        };
+        if order != std::cmp::Ordering::Equal {
+            return order;
+        }
+    }
+    left.len().cmp(&right.len())
+}
+
+/** `entry` is the exact zip name; `normalized` is its `/` spelling for grouping. */
+struct ArchiveImage {
+    entry: String,
+    normalized: String,
+}
+
+/** The page-like entries of an archive, in natural reading order. */
+fn archive_images(path: &Path) -> Vec<ArchiveImage> {
+    let Ok(file) = File::open(path) else {
+        return Vec::new();
+    };
+    let Ok(mut archive) = ZipArchive::new(file) else {
+        return Vec::new();
+    };
+    let mut images = Vec::new();
+    for index in 0..archive.len() {
+        let raw = match archive.by_index(index) {
+            Ok(entry) => {
+                if entry.is_dir() {
+                    None
+                } else {
+                    Some(entry.name().to_string())
+                }
+            }
+            Err(_) => None,
+        };
+        let Some(entry) = raw else { continue };
+        let normalized = entry.replace('\\', "/");
+        if normalized.starts_with("__MACOSX/") {
+            continue;
+        }
+        if normalized.split('/').any(|part| part.is_empty() || part.starts_with('.')) {
+            continue;
+        }
+        let ext = Path::new(&normalized)
+            .extension()
+            .and_then(|value| value.to_str())
+            .map(|value| value.to_ascii_lowercase())
+            .unwrap_or_default();
+        if IMAGE_EXTS.contains(&ext.as_str()) {
+            images.push(ArchiveImage { entry, normalized });
+        }
+    }
+    images.sort_by(|a, b| natural_cmp(&a.normalized, &b.normalized));
+    images
+}
+
+/** Virtual page path: archive path, unit separator, entry name. */
+fn archive_page_path(archive: &Path, entry: &str) -> String {
+    format!("{}\u{1f}{}", archive.to_string_lossy(), entry)
+}
+
+/**
+ * Chapters of one archive.
+ *
+ * A flat CBZ (the normal case) is one book with one chapter. An archive whose
+ * images live in subfolders is treated the same way a book folder is: each
+ * folder holding images becomes a chapter, named after the folder; a root
+ * folder with images becomes the titled chapter.
+ */
+fn chapters_of_archive(base: &Path, path: &Path, title: &str) -> Vec<LocalChapter> {
+    let images = archive_images(path);
+    if images.is_empty() {
+        return Vec::new();
+    }
+    let mut groups: Vec<(String, Vec<ArchiveImage>)> = Vec::new();
+    for image in images {
+        let dir = match image.normalized.rsplit_once('/') {
+            Some((dir, _)) => dir.to_string(),
+            None => String::new(),
+        };
+        let mut target: Option<usize> = None;
+        for (index, (name, _)) in groups.iter().enumerate() {
+            if *name == dir {
+                target = Some(index);
+                break;
+            }
+        }
+        match target {
+            Some(index) => groups[index].1.push(image),
+            None => groups.push((dir, vec![image])),
+        }
+    }
+    groups.sort_by(|a, b| natural_cmp(&a.0, &b.0));
+
+    let book_id = relative_id(base, path);
+    if groups.len() == 1 && groups[0].0.is_empty() {
+        let pages = groups[0]
+            .1
+            .iter()
+            .map(|image| archive_page_path(path, &image.entry))
+            .collect();
+        return vec![LocalChapter {
+            id: book_id,
+            name: title.to_string(),
+            images: pages,
+        }];
+    }
+
+    let mut chapters = Vec::new();
+    for (dir, list) in groups {
+        let name = if dir.is_empty() {
+            title.to_string()
+        } else {
+            dir.rsplit('/').next().unwrap_or(&dir).to_string()
+        };
+        let id = if dir.is_empty() {
+            book_id.clone()
+        } else {
+            format!("{book_id}/{dir}")
+        };
+        let pages = list
+            .iter()
+            .map(|image| archive_page_path(path, &image.entry))
+            .collect();
+        chapters.push(LocalChapter { id, name, images: pages });
+    }
+    chapters
+}
+
 /**
  * One folder's worth of comics: every subfolder that holds images, plus every
  * `.cbz`/`.zip` sitting at the top level.
@@ -478,10 +649,26 @@ fn yohaku_local_scan(root: String) -> Result<Vec<LocalBook>, String> {
                 bytes: 0,
                 mtime: modified_ms(&path),
             });
+        } else if kind.is_file() && is_archive(&path) {
+            let title = path
+                .file_stem()
+                .and_then(|value| value.to_str())
+                .unwrap_or(&name)
+                .to_string();
+            let chapters = chapters_of_archive(&base, &path, &title);
+            if chapters.is_empty() {
+                continue;
+            }
+            books.push(LocalBook {
+                id: relative_id(&base, &path),
+                title,
+                path: path.to_string_lossy().to_string(),
+                kind: "archive".to_string(),
+                chapters,
+                bytes: std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0),
+                mtime: modified_ms(&path),
+            });
         }
-        /* Archives are listed but not opened yet: reading their central
-           directory needs a deflate implementation the shell does not carry
-           today. Kept out of the shelf rather than shown as a broken book. */
     }
 
     books.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
@@ -550,6 +737,32 @@ fn reply_file(request: tiny_http::Request, path: &Path) {
             reply_bytes(request, 404, b"{\"error\":\"not found\"}".to_vec(), "application/json")
         }
     }
+}
+
+/** One page from a CBZ/zip the user already granted as part of a shelf folder. */
+fn reply_archive_entry(request: tiny_http::Request, archive_path: &Path, entry_name: &str) {
+    if !under_granted_root(archive_path) || !is_archive(archive_path) {
+        log_line(&format!("archive reject {}", archive_path.to_string_lossy()));
+        return reply_bytes(request, 403, b"{\"error\":\"outside\"}".to_vec(), "application/json");
+    }
+    let Ok(file) = File::open(archive_path) else {
+        log_line(&format!("archive open fail {}", archive_path.to_string_lossy()));
+        return reply_bytes(request, 404, b"{\"error\":\"not found\"}".to_vec(), "application/json");
+    };
+    let Ok(mut archive) = ZipArchive::new(file) else {
+        log_line(&format!("archive bad {}", archive_path.to_string_lossy()));
+        return reply_bytes(request, 404, b"{\"error\":\"bad archive\"}".to_vec(), "application/json");
+    };
+    let Ok(mut entry) = archive.by_name(entry_name) else {
+        log_line(&format!("archive entry missing {}", archive_path.to_string_lossy()));
+        return reply_bytes(request, 404, b"{\"error\":\"no entry\"}".to_vec(), "application/json");
+    };
+    let mut bytes = Vec::new();
+    if let Err(error) = entry.read_to_end(&mut bytes) {
+        log_line(&format!("archive entry read fail err={error}"));
+        return reply_bytes(request, 404, b"{\"error\":\"entry read\"}".to_vec(), "application/json");
+    }
+    reply_bytes(request, 200, bytes, content_type_of(Path::new(entry_name)));
 }
 
 fn percent_decode(input: &str) -> String {
@@ -647,7 +860,11 @@ fn handle_request(mut request: tiny_http::Request) {
             if path.is_empty() {
                 return reply_bytes(request, 400, b"{\"error\":\"no path\"}".to_vec(), "application/json");
             }
-            reply_file(request, Path::new(&path))
+            if let Some((archive, entry)) = path.split_once('\u{1f}') {
+                reply_archive_entry(request, Path::new(archive), entry);
+            } else {
+                reply_file(request, Path::new(&path));
+            }
         }
         "/__yohaku/fetch" => {
             let mut body = String::new();

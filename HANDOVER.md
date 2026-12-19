@@ -332,8 +332,8 @@ node scripts/checks/run.mjs --files=follows,download
 
 按优先级：
 
-1. **Android 上没有可用的默认源**。本地文件夹源只在桌面壳实现（`local-library.ts` 顶部注释），
-   Android 新装且没导入 `.ysrc`/OPDS 时首页是空的。产品上需要 SAF/媒体库，或者首装引导。
+1. **Android 本地文件夹**：SAF 选目录（`LocalLibraryPlugin` + `LocalWebViewClient`，见
+   `.workbuddy/memory/SOURCES.md`）已实现，安卓新装可以用本地源；还没读压缩包，也还缺真机回归。
 2. **`UI-TODO.md` 是旧架构的评审**（2026-11-15，站点/账号还在应用层时写的）。
    两批“已完成”仍然有参考价值，但涉及账号/站点的条目要按“源能力”重读。
 3. **iOS 未接 CI**：`packages/app/package.json` 有 `ios:*` 脚本，没有 workflow，没验证。
@@ -341,8 +341,8 @@ node scripts/checks/run.mjs --files=follows,download
    上手后建议先在三台真机上走一遍“导入源 → 阅读 → 下载 → 断网”。
 5. **Electron 壳**只保留手动 workflow；如果确定不再需要，可以删掉 `packages/desktop` 和
    `windows.yml`，减少一个要同步的壳。
-6. **本地源还不读压缩包**：Rust 的 `yohaku_local_scan` 只列图片目录，`ARCHIVE_EXTS` 与
-   `is_archive()` 仍是 `dead_code`。README 已按现状改写（2026-12-12），要支持 CBZ 得先把它接上。
+6. **本地源压缩包**：桌面版（Rust）已读根目录的 `.cbz`/`.zip`（`chapters_of_archive`，
+   虚拟路径 `archive\u{1f}entry`）；Android 侧 `LocalLibraryPlugin` 还没有压缩包支持。
 
 ---
 

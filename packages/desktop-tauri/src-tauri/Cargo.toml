@@ -26,6 +26,10 @@ tiny_http = "0.12"
 # Folder picker for the local library. The dialog has to come from the OS —
 # a webview file input never hands back a real path.
 tauri-plugin-dialog = "2"
+# CBZ/zip reading for the local library. Pure-Rust deflate only: stored and
+# deflated entries are everything comic archives use, and no C toolchain gets
+# pulled into the Windows/Linux builds.
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [profile.release]
 codegen-units = 1
