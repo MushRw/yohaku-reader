@@ -81,6 +81,29 @@ node scripts/pack-source.mjs examples/demo out/demo.ysrc
   浏览器构建取构建时写入的版本号）。
 - 图源列表的来源行会显示脚本源的版本（`脚本 · v1.2.3`）。
 
+### 兼容性承诺（format 1）
+
+`format: 1` 是冻结契约：**新版本 App 必须能继续导入、运行按 format 1 打包的旧 `.ysrc`**。
+`minApp` 只保护反方向（新包在旧 App 上被拒绝），旧包在新 App 上能不能跑由下面这些规则保证：
+
+- **manifest 只增不改**：已有字段的名字、类型、含义不变；新字段必须可选、缺省有合理默认值。
+  解析器永远保留 v1 字段（`format`、`id`、`name`、`version`、`minApp`、`description`、`author`、
+  `homepage`、`hosts`、`imageHosts`、`imageMirrors`、`caps`），旧包缺少的新字段一律按默认值处理。
+- **caps 只加不删**：新能力标志默认 `false`；旧 manifest 没声明的能力（如 `lines`、`account`、
+  `follows`）在运行时按「不支持」处理（返回空列表或 `UnsupportedSourceError`），不是崩溃。
+  旧 App 仍会拒绝它不认识的字段/能力（防拼写错误），所以需要新字段的包要同时写 `minApp`。
+- **`yohaku.*` 只加不改**：`http`、`crypto.*`、`now`、`sleep`、`log`、`store` 的参数与返回形状不变；
+  新能力用新方法/新可选字段加，例如要改变语义就加 `http2` 或选项，绝不原地改旧方法。
+  脚本侧不要假设新方法一定存在，用 `typeof yohaku.foo === 'function'` 探测。
+- **图源方法契约只加不改**：`latest`/`search`/`popular`/`album`/`chapters`/`pages`/`cover` 等
+  方法名与返回字段不变；新增可选方法由声明了对应 `caps` 的包提供，旧包没实现的方法由
+  `ScriptSource` 统一降级（`lines()` 返回 `[]`、其它能力抛 `UnsupportedSourceError`）。
+- **破坏性改动只能进 `format: 2`**：删字段/改返回形状/改白名单语义都必须升格式，并让 App
+  同时认新格式与 format 1 的读取器；不要在 format 1 里悄悄改变行为。
+- **回归闸门**：`packages/source/test/compat.test.mjs` 用冻结的真实旧包（`fixtures/legacy-v1-0.9.0.ysrc.b64`）
+  验证「旧 manifest 解析 → 旧包读取 → 旧方法 + 旧 `yohaku.*` 运行 → 未声明新能力安全降级」。
+  以后每个兼容性修复/新格式都新增一份冻结样本，**不要改旧样本**。`npm test` 必跑（CI `test.yml`）。
+
 ### caps
 
 | 标志 | 为真时 App 会 |

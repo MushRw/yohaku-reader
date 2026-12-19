@@ -310,6 +310,7 @@ node scripts/checks/run.mjs --files=follows,download
 | `ios.yml` | push main（路径过滤）/ 手动 | 仅未签名的 iOS 模拟器构建（验证工程，不发布资产） |
 | `sync-public.yml` | push main / 手动 | 公开镜像 `MushRw/yohaku-reader`（推前跑泄漏闸门） |
 | `audit-public.yml` | 每日 / 镜像完成后 / 手动 | 复查公开镜像全历史与 main 同步状态 |
+| `test.yml` | push main / 手动 | 构建 + `npm test`（含旧 `.ysrc` 兼容回归） |
 
 - 全部发布到同一个 prerelease `builds`，每次 `--clobber` 覆盖，不累积。
 - **`.ysrc` 与平台无关，所以它有自己的 workflow**。以前塞在 Windows job 里，它的新鲜度就绑在
@@ -323,8 +324,8 @@ node scripts/checks/run.mjs --files=follows,download
   缺任何一个，写档案/签名步骤会直接失败。
 - Android 证书指纹钉在 `android.yml`：`338da470…125d98`。换 keystore 必须同一个提交改这里，
   否则签完名才被拦。keystore 本体在 `packages/app/android/keystore/`（gitignored）。
-- CI **不跑** `npm test`、也不跑 `npm run check`（检查需要 Windows + 无头 Edge）。
-  回归靠本地三件套 + check。
+- `test.yml` 在 Linux 上跑构建 + `npm test`（含旧 `.ysrc` 兼容样本 `packages/source/test/compat.test.mjs`）；
+  `npm run check` 需要 Windows + 无头 Edge，仍在本地或单独触发。
 - `check-bundle.mjs` 在每个平台跑：确认 web bundle 里没有站点身份。
 
 ---

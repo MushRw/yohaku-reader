@@ -1,0 +1,36 @@
+name: test
+
+# Unit tests do not need a site profile or a platform shell. Running them here
+# is what keeps the frozen old-.ysrc compatibility fixtures honest: a change
+# that breaks packages users already installed fails on the commit that made it.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build site and source packages
+        run: |
+          npm run build -w @yohaku/site
+          npm run build -w @yohaku/source
+
+      - name: Unit tests
+        run: npm test
