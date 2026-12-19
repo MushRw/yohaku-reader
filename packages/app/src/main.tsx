@@ -6,6 +6,7 @@ import './styles.css';
 import { App } from './app';
 import { AppProvider } from './lib/store';
 import { installBackButton } from './lib/backButton';
+import { installSideScroll } from './lib/sideScroll';
 import { bootScriptSources } from './lib/sources';
 import { isDesktopShell } from './lib/native-bridge';
 
@@ -20,6 +21,10 @@ if (isDesktopShell) document.documentElement.classList.add('desktop-shell');
 /* Before the first render: the gesture can arrive while the tree is mounting,
    and an unhandled press finishes the activity. */
 installBackButton();
+
+/* Wheel and press-drag for the sideways rows (rails, chip strips); touch
+   devices already scroll these natively and never deliver a wheel. */
+installSideScroll();
 
 /* Installed source packages live in IndexedDB, so they register a beat after
    boot and announce themselves; nothing waits on them. */

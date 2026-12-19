@@ -36,6 +36,7 @@ const ALL = [
   ['download list grouping', 'download-groups.mjs'],
   ['download, end to end', 'download-flow-check.mjs'],
   ['settings gutter and cover placeholder', 'layout-check.mjs'],
+  ['sideways rows with a mouse', 'side-scroll-check.mjs'],
   ['windows desktop layout', 'windows-desktop-check.mjs', { windowsOnly: true }],
 ];
 

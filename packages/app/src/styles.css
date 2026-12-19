@@ -1173,12 +1173,20 @@ a {
   gap: 10px;
   padding: 0 var(--pad) 4px;
   overflow-x: auto;
-  scroll-snap-type: x proximity;
   /* Without this the initial snap aligns the first card with the scrollport
      edge — past the padding — so every rail sits flush against the screen and
      the row looks like it bleeds off the left side. */
   scroll-padding-inline: var(--pad);
   scrollbar-width: none;
+}
+
+/* Snap is for a finger panning the row. On a mouse it fights the wheel/drag
+   bridge in lib/sideScroll: every notch re-aligns to a card instead of moving
+   by the wheel's own distance. */
+@media (pointer: coarse) {
+  .rail {
+    scroll-snap-type: x proximity;
+  }
 }
 
 .rail > * {
@@ -2070,6 +2078,16 @@ a {
 
 .chips--scroll .chip {
   flex: none;
+}
+
+/* A press-drag on a sideways row (lib/sideScroll): no text gets selected and
+   the row tracks the pointer without snapping back mid-gesture. */
+.rail.is-dragging,
+.chips--scroll.is-dragging {
+  cursor: grabbing;
+  scroll-snap-type: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 /* ==========================================================================
