@@ -56,6 +56,9 @@ export class ScriptSource implements Source {
   readonly id: string;
   readonly name: string;
   readonly caps: SourceCaps;
+  /* 镜像表随清单走：应用拿它把一条图片地址展开成候选（出错换下一条、卡住
+     开第二条线），所以它必须能同步读到，不能是又一次沙箱调用。 */
+  readonly imageMirrors: readonly string[];
 
   private readonly manifest: SourceManifest;
   private readonly code: string;
@@ -76,6 +79,7 @@ export class ScriptSource implements Source {
     this.id = options.manifest.id;
     this.name = options.manifest.name;
     this.caps = options.manifest.caps;
+    this.imageMirrors = options.manifest.imageMirrors ?? [];
     this.imageHosts = options.manifest.imageHosts ?? options.manifest.hosts;
   }
 

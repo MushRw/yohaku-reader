@@ -13,6 +13,7 @@ import { coverFor, coverKey, sourceFor, useCoverTick } from '../lib/source';
 import { navigate, srcParam } from '../lib/router';
 import { categoryName, formatCount, timeAgo } from '../lib/format';
 import { albumProgress } from '../lib/recent';
+import { noteImageFail, noteImageOk } from '../lib/imageMirrors';
 
 /* ------------------------------------------------------------------ */
 /* Icons                                                               */
@@ -388,10 +389,12 @@ export function LazyImage({
       decoding="async"
       draggable={false}
       onLoad={() => {
+        noteImageOk(current, performance.now() - startedAt.current);
         setState('ready');
         onReady?.();
       }}
       onError={() => {
+        noteImageFail(current);
         if (last) {
           setState('error');
           return;

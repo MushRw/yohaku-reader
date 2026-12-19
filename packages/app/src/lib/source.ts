@@ -13,6 +13,7 @@ import type { ComicSummary } from '@yohaku/site';
 import { getSource, type Source, type SourceCaps } from '@yohaku/source';
 import { useCallback, useEffect, useState } from 'react';
 import { activeSource } from './active';
+import { imageCandidates } from './imageMirrors';
 
 export function sourceFor(item?: unknown): Source {
   const raw = item && typeof item === 'object' ? (item as { source?: unknown }).source : undefined;
@@ -156,18 +157,31 @@ export function coverFor(item: ComicSummary, slot?: number): string[] {
      cover: it would be the cover of a different book with the same number. */
   const named = (item as { source?: unknown }).source;
   if (typeof named === 'string' && named && !getSource(named)) return [];
-  return sourceFor(item).cover(item, slot);
+  const source = sourceFor(item);
+  /* 源给的首选地址（脚本源给绝对地址），再按清单里的 `imageMirrors` 展开成
+     同一张封面的各个镜像，卡片才能在一条失败时换下一条。源自己给了多条就
+     逐条展开再去重 —— 后给的候选排在前面几条的镜像之后。 */
+  const out: string[] = [];
+  for (const url of source.cover(item, slot)) {
+    for (const candidate of imageCandidates(url, source.imageMirrors, slot)) {
+      if (candidate && !out.includes(candidate)) out.push(candidate);
+    }
+  }
+  return out;
 }
 
 /**
- * Candidate URLs for one reader page.
+ * Candidate URLs for one reader page, best first.
  *
- * One entry: a source hands out the address it means, already absolute. The
- * mirror rotation this used to do belonged to one site's CDN and moved into
- * that site's script when it became a source — an OPDS page is a `blob:` URL,
- * and rewriting its host produced an address on the wrong CDN that failed with
- * no visible reason.
+ * A source hands out one address per page; when it declares `imageMirrors`
+ * the app expands that address into the failover list the reader walks (next
+ * host on error, a spare connection when one stalls). `slot` is the page
+ * index: it rotates which mirror leads so a chapter spreads across connections
+ * instead of queueing every page behind one. `blob:` URLs from disk pass
+ * through untouched.
  */
-export function pageSources(path: string): string[] {
-  return path ? [path] : [];
+export function pageSources(path: string, slot?: number, sourceId?: string): string[] {
+  if (!path) return [];
+  const source = (sourceId ? getSource(sourceId) : undefined) ?? activeSource();
+  return imageCandidates(path, source?.imageMirrors, slot);
 }

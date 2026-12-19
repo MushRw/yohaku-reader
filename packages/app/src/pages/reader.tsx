@@ -60,6 +60,7 @@ import {
 import { ratioFor, rememberRatio } from '../lib/pageGeometry';
 import { preconnectImages } from '../lib/preconnect';
 import { imageStallMs, noteImageLoaded } from '../lib/imageTiming';
+import { noteImageFail, noteImageOk, noteImageSlow } from '../lib/imageMirrors';
 import { getPrefs, setPref, usePrefs, ZOOM_MAX } from '../lib/prefs';
 import { useKeepAwake } from '../lib/keepAwake';
 import { readCache, writeCache } from '../lib/staleCache';
@@ -2072,12 +2073,13 @@ const PageView = memo(function PageView({
   const [attempt, setAttempt] = useState(0);
 
   /*
-   * The candidate list is one entry now: the source hands out the address it
-   * means. The walker stays because a failed candidate still has to end in the
-   * placeholder rather than a retry loop — and because a source that ever wants
-   * to offer a second host can do it by returning two URLs.
+   * The candidate list: the page's own address first, then the source's
+   * declared image mirrors in health order. A failed candidate hops to the next
+   * one, and a silent one gets a spare connection on the next host — with a
+   * single URL neither move existed, so one bad handshake or hung mirror simply
+   * became a failed page.
    */
-  const sources = useMemo(() => pageSources(path), [path, attempt]);
+  const sources = useMemo(() => pageSources(path, index, source), [path, index, source, attempt]);
   const [sourceIndex, setSourceIndex] = useState(0);
 
   const scrambled = useMemo(
@@ -2304,6 +2306,8 @@ const PageView = memo(function PageView({
       const current = sources[candidate];
       const spare = sources[candidate + hedgeOffset.current];
       const budget = hedgeBudget.current;
+      /* 到点还没到：这条线是慢，不是坏。记一笔让排序把它降下去，但不踢出轮换。 */
+      if (current) noteImageSlow(current);
 
       if (spare && isOnScreen(holderRef.current, scrollRoot.current) && budget.tokens >= HEDGE_TOKEN_COST) {
         /* The first line missed its window; it may still arrive. */
@@ -2336,6 +2340,7 @@ const PageView = memo(function PageView({
     const raced = hedge;
     const limit = imageStallMs(raced.src);
     const timer = window.setTimeout(() => {
+      noteImageSlow(raced.src);
       hedgeOffset.current = raced.offset + 1;
       setHedge(null);
       const next = sourceIndex + raced.offset + 1;
@@ -2539,7 +2544,9 @@ const PageView = memo(function PageView({
                 setDims({ w: img.naturalWidth, h: img.naturalHeight });
                 /* How long this page took is what the next page's stall
                    budget is derived from. */
-                noteImageLoaded(src, performance.now() - startedAt.current);
+                const took = performance.now() - startedAt.current;
+                noteImageLoaded(src, took);
+                noteImageOk(src, took);
                 hedgeBudget.current.tokens = Math.min(
                   HEDGE_TOKENS_MAX,
                   hedgeBudget.current.tokens + HEDGE_TOKEN_PER_PAGE,
@@ -2551,6 +2558,7 @@ const PageView = memo(function PageView({
                    next move: its own deadline walks past this pair, and it may
                    still deliver long before that. */
                 if (hedge) return;
+                noteImageFail(src);
                 /* Try the next mirror before declaring the page dead. */
                 if (sourceIndex + 1 < sources.length) {
                   startedAt.current = performance.now();
@@ -2608,7 +2616,9 @@ const PageView = memo(function PageView({
                 setWinner('hedge');
                 rememberRatio(albumId, pageKey, img.naturalWidth, img.naturalHeight);
                 setDims({ w: img.naturalWidth, h: img.naturalHeight });
-                noteImageLoaded(hedge.src, performance.now() - hedgeStartedAt.current);
+                const took = performance.now() - hedgeStartedAt.current;
+                noteImageLoaded(hedge.src, took);
+                noteImageOk(hedge.src, took);
                 hedgeBudget.current.tokens = Math.min(
                   HEDGE_TOKENS_MAX,
                   hedgeBudget.current.tokens + HEDGE_TOKEN_PER_PAGE,
@@ -2619,6 +2629,7 @@ const PageView = memo(function PageView({
                 /* The spare line is dead, the first one is still running: the
                    race is over, the page is not. Step past this candidate so a
                    later race does not ask the same host again. */
+                noteImageFail(hedge.src);
                 hedgeOffset.current = hedge.offset + 1;
                 setHedge(null);
               }}

@@ -20,6 +20,8 @@ import type { ReadPayload } from '@yohaku/site';
 import { getSource, type Source } from '@yohaku/source';
 import { activeSource } from './active';
 import { getPrefs } from './prefs';
+import { pageSources } from './source';
+import { noteImageFail, noteImageOk } from './imageMirrors';
 
 /* ------------------------------------------------------------------ */
 /* Storage                                                             */
@@ -613,18 +615,28 @@ async function fetchBytes(url: string): Promise<Blob | null> {
 }
 
 /**
- * Download one page.
+ * Download one page, walking its mirror candidates.
  *
- * The page address is already absolute: it is exactly what the source handed
- * back from `pages()`, which is where mirror rotation lives now. A `blob:`/`data:`
- * address is a page the source produced itself and needs no network at all.
+ * `pageSources` turns the page's one address into the source's image mirrors
+ * in health order: the same list the reader walks. A download that only tried
+ * the first host turned one hung mirror into a chapter with a missing page,
+ * retried as a whole. `blob:`/`data:` addresses come back single and need no
+ * network at all.
  */
-async function fetchPage(path: string): Promise<Blob | null> {
-  try {
-    return await fetchBytes(path);
-  } catch {
-    return null;
+async function fetchPage(path: string, slot: number, sourceId: string): Promise<Blob | null> {
+  for (const url of pageSources(path, slot, sourceId)) {
+    try {
+      const blob = await fetchBytes(url);
+      if (blob) {
+        noteImageOk(url);
+        return blob;
+      }
+      noteImageFail(url);
+    } catch {
+      noteImageFail(url);
+    }
   }
+  return null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1361,7 +1373,7 @@ async function downloadPages(task: InternalTask): Promise<void> {
   const fetchInto = async (index: number): Promise<boolean> => {
     let blob: Blob | null = null;
     try {
-      blob = await fetchPage(pages[index].image);
+      blob = await fetchPage(pages[index].image, index, task.source);
     } catch {
       blob = null;
     }

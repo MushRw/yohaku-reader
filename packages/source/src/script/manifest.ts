@@ -48,6 +48,20 @@ export interface SourceManifest {
   caps: SourceCaps;
   /** Extra hosts only page images may come from; defaults to `hosts`. */
   imageHosts?: string[];
+  /**
+   * Hosts that serve a byte-identical copy of the same image tree, in the
+   * order the author prefers them.
+   *
+   * Declared instead of returned per image because the *app* is the one that
+   * knows which host failed or stalled: it keeps the health record and turns
+   * one image URL into a failover list (the next host on error, a second
+   * connection when the first goes quiet). Without this list an image has one
+   * address, and a single refused handshake or hung mirror is the end of it.
+   *
+   * Every entry must also be covered by `hosts`: the allowlist stays the one
+   * place that decides who this source may talk to.
+   */
+  imageMirrors?: string[];
 }
 
 export class ManifestError extends Error {
@@ -142,6 +156,7 @@ export function parseManifest(raw: unknown): SourceManifest {
     'hosts',
     'caps',
     'imageHosts',
+    'imageMirrors',
   ]);
   for (const key of Object.keys(input)) {
     if (!known.has(key)) throw new ManifestError(`manifest.json 里有未知字段: ${key}`);
@@ -172,6 +187,18 @@ export function parseManifest(raw: unknown): SourceManifest {
   const hosts = hostList(input.hosts ?? [], 'hosts');
   const imageHosts =
     input.imageHosts === undefined ? undefined : hostList(input.imageHosts, 'imageHosts');
+  const imageMirrors =
+    input.imageMirrors === undefined ? undefined : hostList(input.imageMirrors, 'imageMirrors');
+  if (imageMirrors) {
+    for (const mirror of imageMirrors) {
+      /* A mirror is a promise that the app will request this host for images;
+         letting it name a host outside `hosts` would route around the one
+         list the importer was shown before installing. */
+      if (!hostAllowed(`https://${mirror}/`, hosts)) {
+        throw new ManifestError(`imageMirrors 里的主机不在 hosts 白名单里: ${mirror}`);
+      }
+    }
+  }
 
   return {
     format: PACKAGE_FORMAT,
@@ -184,6 +211,7 @@ export function parseManifest(raw: unknown): SourceManifest {
     hosts,
     caps,
     imageHosts,
+    ...(imageMirrors ? { imageMirrors } : {}),
   };
 }
 

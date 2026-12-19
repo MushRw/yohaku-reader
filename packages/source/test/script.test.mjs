@@ -60,6 +60,17 @@ check('manifest keeps the identity', [parsed.id, parsed.name, parsed.version], [
 check('caps default to false', parsed.caps.categories, false);
 check('declared caps survive', [parsed.caps.latest, parsed.caps.search], [true, true]);
 check('image hosts default to the request hosts', parsed.imageHosts, undefined);
+check('image mirrors default to none', parsed.imageMirrors, undefined);
+check(
+  'declared image mirrors survive',
+  parseManifest({ ...goodManifest, imageMirrors: ['a.img.example.com', 'b.img.example.com'] }).imageMirrors,
+  ['a.img.example.com', 'b.img.example.com'],
+);
+await refuses(
+  'an image mirror outside the allowlist is refused',
+  () => parseManifest({ ...goodManifest, imageMirrors: ['evil.example.net'] }),
+  'imageMirrors',
+);
 
 await refuses('an unknown key is refused', () => parseManifest({ ...goodManifest, host: ['x.com'] }), 'host');
 await refuses('an uppercase id is refused', () => parseManifest({ ...goodManifest, id: 'Demo' }), 'id');

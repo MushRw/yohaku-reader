@@ -230,6 +230,16 @@ export interface Source {
    */
   cover(item: ComicSummary, slot?: number): string[];
 
+  /**
+   * Hosts that serve the same image files as one another, best first.
+   *
+   * Optional and declarative: with it the app can turn any one of this
+   * source's image addresses into a failover list (next host on error, a
+   * spare connection when one stalls) and steer around hosts that keep
+   * failing. Without it every image has exactly its own URL.
+   */
+  readonly imageMirrors?: readonly string[];
+
   categories?(): Promise<Category[]>;
   weekly?(): Promise<WeekIssue[]>;
   weeklyAlbums?(issueId: string): Promise<SourcedSummary[]>;

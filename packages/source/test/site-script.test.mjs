@@ -34,6 +34,7 @@ const MANIFEST = parseManifest(
   JSON.parse(
     renderSiteManifest(readFileSync(join(REPO, 'sources/site/manifest.json.in'), 'utf8'), {
       manifestHosts: ['*.test.invalid'],
+      imageMirrors: PROFILE.imageMirrors,
     }),
   ),
 );
@@ -155,6 +156,7 @@ const host = {
 };
 
 const source = new ScriptSource({ manifest: MANIFEST, code: CODE, host, callTimeoutMs: 5000 });
+check('镜像表随清单暴露给应用（同步，不过沙箱）', source.imageMirrors, ['img.test.invalid']);
 
 const latest = await source.latest({ index: 1 });
 check('最新一条', latest.items.map((i) => i.id), ['1033833']);
