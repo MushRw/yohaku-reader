@@ -79,7 +79,7 @@ node scripts/pack-source.mjs examples/demo out/demo.ysrc
 | `account` | 图源设置里出现「账号」：登录、退出、收藏 |
 | `favoriteFolders` | 收藏页顶部出现收藏夹切换（需同时声明 `account`） |
 | `history` | 书架「最近阅读」里补出账号的云端阅读记录（需同时声明 `account`） |
-| `follows` | 书架「追更」改从账号里专门的「追更」收藏夹读写，换设备登录也能看到（需同时声明 `account`） |
+| `follows` | 书架「追更」改从账号里专门的「追更」收藏夹读写，换设备登录也能看到（需同时声明 `account`；应用只在详情页手动追更时调用 `follow`/`unfollow`） |
 
 没声明的能力，对应的入口不会出现；声明了却没实现，调用时会报「没有实现 xxx」。
 

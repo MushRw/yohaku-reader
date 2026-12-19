@@ -510,7 +510,7 @@ function FollowShelf() {
       <StateView
         icon="library"
         title="还没有追更"
-        detail="读过连载的任意一章，就会出现在这里；登录后同步到账号的「追更」收藏夹，换设备也能看到"
+        detail="在作品详情页点「追更」就会出现在这里；登录后同步到账号的「追更」收藏夹，换设备也能看到"
       />
     );
   }

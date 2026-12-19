@@ -1,16 +1,13 @@
 /**
- * Follow list — the serials this device has read, and whether they moved.
+ * Follows — the serials the reader chose to keep an eye on.
  *
- * Why a local list and not the server's: `/album_tracking` and the favourite
- * folders both require an account, and the reader may never sign in. What the
- * app already knows is enough — every chapter it opens belongs to a series, and
- * `/album` lists that series' chapters. So "follow" means "read at least one
- * chapter on this device", and a reminder means "the chapter list got longer".
- *
- * The check costs one `/album` per follow, so it is throttled and capped:
- * thirty series, three requests at a time, once every six hours. A failure
- * keeps the old number rather than dropping the reminder — a dead line is not
- * news that the comic ended.
+ * A follow is a deliberate tap on the detail page's 追更 button: opening a
+ * chapter does not create one. Each row remembers how many chapters the reader
+ * has confirmed seeing, and a background check against `/album` notices when
+ * the chapter list grows. That check costs one `/album` per follow, so it is
+ * throttled and capped: thirty rows, three requests at a time, once every six
+ * hours. A failure keeps the old number rather than dropping the reminder — a
+ * dead line is not news that the comic ended.
  *
  * ## The account folder
  *
@@ -19,8 +16,9 @@
  * follow). Local rows stay as the reminder cache and as the offline fallback;
  * `syncFollowCloud()` reconciles them with that folder — rows the account
  * dropped elsewhere are removed, rows the account has that this device lacks
- * are added, and rows this device followed while signed out are pushed into
- * the folder instead of being discarded.
+ * are added, and rows the reader followed by hand (`manual`) while signed out
+ * are pushed into the folder. Rows from the old read-a-chapter-followed-it
+ * behaviour carry no `manual` flag and stay local until re-followed by hand.
  */
 
 import { chapterDelta, seriesSnapshot } from '@yohaku/site';
@@ -57,6 +55,13 @@ export interface FollowEntry {
   seenAt: number;
   /** Last successful background check. */
   checkedAt: number;
+  /**
+   * 用户主动追更（详情页按钮）。
+   *
+   * 只有带这个标记的行才会在登录后补写进账号「追更」收藏夹；旧版
+   * 「读一章即追更」留下的本地行没有它，不会自动迁移。
+   */
+  manual?: boolean;
   /**
    * 已经在账号的「追更」收藏夹里。
    *
@@ -130,15 +135,19 @@ export function followCount(): number {
 }
 
 /**
- * Record that a chapter of this series was opened.
+ * 手动追更：详情页按钮调用，阅读章节不会走到这里。
  *
- * `name` and `chapter` are whatever the reader knows; a series first met
- * through a deep link has neither, and the next background check fills the
- * name in from the album.
+ * `snapshot` 是页面上刚看到的章节数与最新章：写入后书架立刻显示「共 N 章」，
+ * 首次后台检查不必从头建立基准，也不会把已有章节报成新章。写入后异步推送到
+ * 账号的「追更」收藏夹；未登录或离线则留待之后同步补上。
  */
 export function followAlbum(
   id: string,
-  opts: { name?: string; chapter?: string; source?: string } = {},
+  opts: {
+    name?: string;
+    snapshot?: { total: number; lastChapter: string };
+    source?: string;
+  } = {},
 ): void {
   if (!id) return;
   const list = load();
@@ -147,18 +156,16 @@ export function followAlbum(
   const index = list.findIndex(
     (entry) => entry.id === id && (entry.source ?? DEFAULT_SOURCE) === origin,
   );
+  const snap = opts.snapshot;
   if (index >= 0) {
     const entry = list[index];
-    /* Re-opening the same chapter a minute later is not news, and every write
-       wakes the tab badge and the shelf. */
-    if (now - entry.seenAt < 60_000 && entry.reading === (opts.chapter || entry.reading)) {
-      scheduleFollowPush(origin, id);
-      return;
-    }
     list[index] = {
       ...entry,
       name: entry.name || opts.name || '',
-      reading: opts.chapter || entry.reading,
+      manual: true,
+      added: 0,
+      addedChapter: '',
+      ...(snap ? { total: snap.total, lastChapter: snap.lastChapter, checkedAt: now } : {}),
       seenAt: now,
     };
   } else {
@@ -166,17 +173,18 @@ export function followAlbum(
       id,
       source: origin,
       name: opts.name ?? '',
-      total: 0,
-      lastChapter: '',
+      manual: true,
+      total: snap?.total ?? 0,
+      lastChapter: snap?.lastChapter ?? '',
       added: 0,
       addedChapter: '',
-      reading: opts.chapter ?? '',
+      reading: '',
       seenAt: now,
-      checkedAt: 0,
+      checkedAt: snap ? now : 0,
     });
   }
   persist(trim(list));
-  /* 写进账号的追更夹是后台的事：离线阅读不该等一次网络往返才进列表。 */
+  /* 写进账号的追更夹是后台的事：离线操作不该等一次网络往返才进列表。 */
   scheduleFollowPush(origin, id);
 }
 
@@ -185,40 +193,22 @@ export function followAlbum(
  * reminder is answered.
  *
  * Browsing an album does not create an entry — the detail page calls this on
- * mount, and a row for every album ever glanced at would be noise. `create` is
- * for the moment a chapter is actually opened from that list: the page already
- * knows the series name and chapter count, so recording them here saves the
- * first background check and lets the shelf show "共 17 章" immediately.
+ * mount, and a row for every album ever glanced at would be noise. Only an
+ * existing follow is updated; the follow itself is created by the detail
+ * page's 追更 button (`followAlbum`).
  */
 export function markFollowSeen(
   id: string,
   snapshot: { total: number; lastChapter: string },
   name?: string,
-  options: { create?: boolean; source?: string } = {},
+  options: { source?: string } = {},
 ): void {
   const list = load();
   const origin = options.source ?? DEFAULT_SOURCE;
-  let index = list.findIndex(
+  const index = list.findIndex(
     (entry) => entry.id === id && (entry.source ?? DEFAULT_SOURCE) === origin,
   );
-  if (index < 0) {
-    if (!options.create) return;
-    list.unshift({
-      id,
-      source: origin,
-      name: name ?? '',
-      total: snapshot.total,
-      lastChapter: snapshot.lastChapter,
-      added: 0,
-      addedChapter: '',
-      reading: '',
-      seenAt: Date.now(),
-      checkedAt: Date.now(),
-    });
-    persist(trim(list));
-    scheduleFollowPush(origin, id);
-    return;
-  }
+  if (index < 0) return;
   const entry = list[index];
   list[index] = {
     ...entry,
@@ -300,8 +290,8 @@ function queueFollowPush(source: CloudSource, albumId: string): void {
       markCloud(source.id, albumId, true);
     })
     .catch(() => {
-      /* Offline or refused: the row stays local and the next sync or chapter
-         open tries again. */
+      /* Offline or refused: the row stays local and the next sync or follow
+         tap tries again. */
     })
     .finally(() => {
       pushJobs.delete(key);
@@ -344,6 +334,7 @@ function cloudEntry(sourceId: string, summary: SourcedSummary): FollowEntry {
     seenAt: 0,
     checkedAt: 0,
     cloud: true,
+    manual: true,
   };
 }
 
@@ -400,10 +391,13 @@ async function syncFollowCloud(): Promise<void> {
       }
     }
 
-    /* Local-only rows migrate into the folder, not into the bin. */
+    /* Only rows the reader followed by hand are pushed into the folder: a
+       row left over from the old read-a-chapter-followed-it behaviour must
+       not silently turn into an account favourite (and bulks up the folder
+       with every comic ever opened on this device). */
     for (const entry of list) {
       if ((entry.source ?? DEFAULT_SOURCE) !== source.id) continue;
-      if (!entry.cloud && !remote.has(entry.id)) queueFollowPush(source, entry.id);
+      if (!entry.cloud && entry.manual && !remote.has(entry.id)) queueFollowPush(source, entry.id);
     }
 
     const trimmed = trim(list);
@@ -416,12 +410,25 @@ async function syncFollowCloud(): Promise<void> {
  * 行并返回 false，界面据此如实提示，避免下一次同步又把它从夹里捡回来。
  */
 export async function unfollow(id: string, sourceId: string = DEFAULT_SOURCE): Promise<boolean> {
-  const list = load();
-  const index = followIndex(list, sourceId, id);
-  if (index < 0) return true;
-  const entry = list[index];
   const source = getSource(sourceId);
-  if (entry.cloud && canFollowInAccount(source)) {
+  const before = load().find(
+    (row) => row.id === id && (row.source ?? DEFAULT_SOURCE) === sourceId,
+  );
+  if (!before) return true;
+  if ((before.cloud || before.manual) && canFollowInAccount(source)) {
+    /* 先等挂起的追更推送落地：否则取消请求会先发出，随后完成的 follow 又把
+       书放回夹子，下次同步就把它捡回来了。 */
+    try {
+      await pushChain;
+    } catch {
+      /* 推送失败不影响取消 */
+    }
+  }
+  const current = load().find(
+    (row) => row.id === id && (row.source ?? DEFAULT_SOURCE) === sourceId,
+  );
+  if (!current) return true;
+  if (current.cloud && canFollowInAccount(source)) {
     try {
       if (await signedIn(source)) await source.unfollow(id);
     } catch {

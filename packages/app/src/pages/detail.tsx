@@ -9,8 +9,8 @@ import { dropCache, readCache } from '../lib/staleCache';
 import { ComicCard, ConfirmDialog, Icon, LazyImage, StateView } from '../components/ui';
 import { formatCount, timeAgo } from '../lib/format';
 import { readRecent } from '../lib/recent';
-import { readPageProgress } from '../lib/keys';
-import { markFollowSeen } from '../lib/follows';
+import { DEFAULT_SOURCE, readPageProgress } from '../lib/keys';
+import { followAlbum, markFollowSeen, unfollow, useFollows } from '../lib/follows';
 import {
   cancelDownload,
   downloadChapter,
@@ -297,6 +297,14 @@ export function DetailPage({ id, src }: { id: string; src?: string }) {
               albumName={String(a.name ?? '')}
               srcId={origin.id}
             />
+            <FollowButton
+              albumId={String(a.id)}
+              series={seriesList}
+              albumName={String(a.name ?? '')}
+              srcId={origin.id}
+              account={hasAccount(origin)}
+              signedIn={Boolean(user)}
+            />
           </div>
 
           {tags.length > 0 ? (
@@ -474,15 +482,85 @@ function ResumeButton({
       className="btn btn--primary btn--block"
       onClick={() => {
         /* Starting from here means the series and its chapter count are already
-           on screen: record both, so the follow shelf never has to say
-           "waiting for the first check" for an album the user just opened. */
+           on screen: if the series is followed, answer its reminder now
+           instead of letting the shelf wait for the next background check. */
         const snapshot = seriesSnapshot(series);
-        if (snapshot) markFollowSeen(albumId, snapshot, albumName, { create: true, source: srcId });
+        if (snapshot) markFollowSeen(albumId, snapshot, albumName, { source: srcId });
         navigate({ name: 'reader', id: resume.id, src: srcParam(srcId) });
       }}
     >
       <Icon name="play" size={18} />
       {resume.page > 0 ? `继续阅读 · 第 ${resume.page + 1} 页` : '开始阅读'}
+    </button>
+  );
+}
+
+/**
+ * 追更按钮：详情页上的主动操作，也是唯一创建追更的入口。
+ *
+ * 已追更的行来自本机列表（含账号追更夹同步下来的行）；取消要等账号夹也
+ * 移完才算成功，失败保留行并提示，免得下一次同步又把它捡回来。章节不足
+ * 两话的单本不提供追更（后台检查按连载规则会把它丢掉）。
+ */
+function FollowButton({
+  albumId,
+  series,
+  albumName,
+  srcId,
+  account,
+  signedIn,
+}: {
+  albumId: string;
+  series: ComicSummary[];
+  albumName: string;
+  srcId: string;
+  /** 这个源带账号：未登录时追更只留在当前设备。 */
+  account: boolean;
+  signedIn: boolean;
+}) {
+  const { toast } = useApp();
+  const follows = useFollows();
+  const [busy, setBusy] = useState(false);
+  const entry = follows.find(
+    (item) => item.id === albumId && (item.source ?? DEFAULT_SOURCE) === srcId,
+  );
+  const snapshot = useMemo(() => seriesSnapshot(series), [series]);
+  if (!entry && !snapshot) return null;
+  const followed = Boolean(entry);
+
+  const toggle = async () => {
+    if (busy) return;
+    if (!followed) {
+      followAlbum(albumId, {
+        name: albumName,
+        source: srcId,
+        ...(snapshot ? { snapshot } : {}),
+      });
+      toast(account && !signedIn ? '已追更；登录后会同步到账号' : '已追更');
+      return;
+    }
+    setBusy(true);
+    try {
+      const ok = await unfollow(albumId, srcId);
+      toast(ok ? '已取消追更' : '取消追更失败，请检查网络后再试');
+    } catch {
+      toast('取消追更失败，请检查网络后再试');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      className="btn btn--follow"
+      aria-pressed={followed}
+      aria-label={followed ? '取消追更' : '追更'}
+      disabled={busy}
+      onClick={() => void toggle()}
+    >
+      <Icon name={followed ? 'check' : 'clock'} size={18} />
+      {followed ? '已追更' : '追更'}
     </button>
   );
 }
@@ -648,10 +726,10 @@ function ChapterList({
                 ref={current ? activeRef : undefined}
                 onClick={() => {
                   /* Same reasoning as the resume button: this list is the
-                     authoritative chapter count, so the row lands on the shelf
-                     fully formed. */
+                     authoritative chapter count, so an existing follow's
+                     reminder is answered the moment the chapter is opened. */
                   const snapshot = seriesSnapshot(series);
-                  if (snapshot) markFollowSeen(albumId, snapshot, albumName, { create: true, source: srcId });
+                  if (snapshot) markFollowSeen(albumId, snapshot, albumName, { source: srcId });
                   navigate({ name: 'reader', id: key, src: srcParam(srcId) });
                 }}
               >

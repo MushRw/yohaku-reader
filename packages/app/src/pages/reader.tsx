@@ -37,7 +37,6 @@ import { isSourceGone, pageSources, routeSource, SourceGoneError } from '../lib/
 import { useAsync } from '../lib/useAsync';
 import { useInView } from '../lib/useInView';
 import { recordRecent } from '../lib/recent';
-import { followAlbum } from '../lib/follows';
 import {
   cancelDownload,
   downloadChapter,
@@ -1085,9 +1084,6 @@ function ChapterSurface({
       page: readPageProgress(origin.id, albumId),
       total: pages.length,
     });
-    /* Reading a chapter is what subscribes to a series: the follow shelf never
-       asks for a tap the user did not already make. */
-    followAlbum(seriesId, { chapter: data.name, source: origin.id });
   }, [albumId, data.name, data.series_id, pages, progressKey]);
 
   /* --- restore position ------------------------------------------ */

@@ -939,7 +939,7 @@ const cloudOpened = await until(
 check('账号阅读记录带源进详情', cloudOpened, `hash=${await ev('location.hash')}`);
 
 /* --- 追更：账号收藏夹里的「追更」夹 ------------------------------ */
-/* 特性源的账号追更夹初始有一本 cw1；读 cw2 的一章会把它写进夹子；
+/* 特性源的账号追更夹初始有一本 cw1；在 cw2 详情页点追更按钮会把它写进夹子；
    清掉本机记录再加载应能从夹子恢复；取消追更后夹子里也消失。 */
 await ev(`location.hash = '#/library/follow'`);
 const cloudFollow = await until(
@@ -959,13 +959,22 @@ const cw2Detail = await until(
   15000,
 );
 check('打开另一本连载详情', cw2Detail, `hash=${await ev('location.hash')}`);
-await ev(`document.querySelector('.chapter__open').click()`);
+const cw2Btn = await until(
+  `document.querySelector('.btn--follow')?.getAttribute('aria-pressed') === 'false'`,
+  10000,
+);
+check(
+  '详情页出现未追更的追更按钮',
+  cw2Btn,
+  `btn=${await ev(`document.querySelector('.btn--follow')?.textContent ?? 'none'`)}`,
+);
+await ev(`document.querySelector('.btn--follow').click()`);
 const cw2Queued = await until(
   `!!JSON.parse(localStorage.getItem('yohaku.follows') || '[]').find((e) => e.id === 'cw2' && e.cloud === true)`,
   15000,
 );
 check(
-  '读一章把追更写进账号追更夹',
+  '点追更把书写进账号追更夹',
   cw2Queued,
   `follows=${await ev(`localStorage.getItem('yohaku.follows')`)}`,
 );

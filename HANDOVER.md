@@ -16,7 +16,7 @@ Yohaku（余白）是一个自带离线能力的漫画阅读器。它**不绑定
 
 - **三类图源**：本地文件夹（仅桌面壳）、OPDS、脚本源（`.ysrc`，QuickJS 沙箱）。
 - **离线**：读过的章节自动缓存、手动下载永久保留，按源隔离，删源后下载仍可读。
-- **书架**：最近阅读、追更（读一章即追，章节数变多就提醒）、下载分组。
+- **书架**：最近阅读、追更（详情页手动追，章节数变多就提醒）、下载分组。
 - **发现**：最新 / 搜索 / 分类 / 推荐 —— 取决于源声明的 `caps`。
 - **三平台**：Android（Capacitor）、Windows（Tauri）、Linux（Tauri）；iOS 有工程但没接 CI。
 
@@ -185,11 +185,14 @@ out/yohaku-site.ysrc            用户在图源设置里导入
 
 `lib/follows.ts`：
 
-- **读一章 = 追更**。只浏览详情不创建条目（详情页的 `markFollowSeen` 只在已存在时更新）。
+- **详情页手动追更 = 追更**（`followAlbum`，带 `manual` 标记）。读章节、浏览详情都不创建条目；详情页的 `markFollowSeen` 只在已存在时更新章节数、清提醒。
+- 章节不足 2 话的单本详情页不显示追更按钮（`seriesSnapshot` 返回空，后台检查也会把这类行丢掉）。
+- **账号「追更」收藏夹**（`caps.follows`）：手动追更的行登录时推送/补齐（`syncFollowCloud` 只迁移带 `manual` 且未 `cloud` 的本地行）；旧版本「读一章即追更」留下的无 `manual` 本地行保留在本机，不自动进账号夹。
 - 检查 = 对每个追更调 `album(id)`，比较 `album.series` 的长度；`series` 少于 2 条视为单行本，丢弃。
 - 首次检查（`total === 0`）只建立基准，不把已有章节报成新章。
 - 每 6 小时一次、最多 30 本、3 并发；失败保留旧数字（断网不等于完结）。
 - 打开详情即“已看到”，徽标清零；`total` 记的是用户确认过的数量，不是最新数量。
+- `unfollow` 先等挂起的推送队列落地，再取消账号夹并删本机行；失败保留行并返回 false。
 
 ---
 
@@ -289,7 +292,7 @@ node scripts/checks/run.mjs --files=follows,download
 | `sources-check` | OPDS 添加 → 浏览 → 详情 → 阅读（CBZ 两页解码） |
 | `active-source-check` | 切源、停用、caps 决定的导航 |
 | `script-source-check` | `.ysrc` 导入、沙箱请求、越权拦截、热搜/无热搜两种搜索页 |
-| `follows-check` | 详情不追更、读一章进列表、基准、+2 提醒、清零、取消 |
+| `follows-check` | 详情不追更、读一章不追更、点追更进列表、基准、+2 提醒、清零、取消 |
 | `download-groups` | 下载分组、折叠、数字序、整组删除确认 |
 | `download-flow-check` | 真下载 → IndexedDB → 离线 blob 阅读 |
 | `layout-check` | 设置行对齐、封面占位 |

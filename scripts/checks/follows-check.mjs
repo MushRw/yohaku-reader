@@ -5,7 +5,8 @@
  * 里，所以「更新了两章」是真的让服务多给两章，而不是把 localStorage 里的数字
  * 改小去骗检查。
  *
- *   - 只浏览详情不追更；读一章才进列表
+ *   - 只浏览详情不追更；读一章也不追更
+ *   - 详情页点「追更」才进列表（带上章节数，不报新章）
  *   - 首次检查建立基准（不把已有的 17 章报成新章）
  *   - 章节从 17 变成 19 时，书架显示 +2、底部 tab 亮红点
  *   - 打开详情即「已看到」：徽标清零
@@ -283,23 +284,49 @@ check(`详情列出 ${chapterCount} 章`, listed, `rows=${await ev(`document.que
 await sleep(1200);
 check('只看详情不会追更', (await follows()) === null);
 
-/* 2. 读第一章 → 进追更 */
+/* 2. 读第一章不该自动追更 */
 await ev(`document.querySelector('.chapter__open').click()`);
 check('点第一章进阅读页', await until(`location.hash.startsWith('#/reader/')`, 10000), await ev('location.hash'));
-check('读完一章进入追更列表', await until(`localStorage.getItem('yohaku.follows') !== null`, 30000));
-/* markFollowSeen creates the row from the detail list; the reader then fills in
-   the chapter it opened. Both are async, so wait for the settled shape. */
-const followed = await until(`(() => {
-  const e = (JSON.parse(localStorage.getItem('yohaku.follows') || '[]'))[0] || {};
-  return e.source === 'followtest' && e.reading === '第 1 話';
-})()`, 20000);
-const entry = JSON.parse((await follows()) ?? '[]')[0] ?? {};
-check('追更条目是这本连载，带源和当前章', followed,
-  `id=${entry.id} source=${entry.source} reading=${entry.reading}`);
-await sleep(2000);
+await sleep(1800);
+check('读了一章也不自动追更', (await follows()) === null, `follows=${await follows()}`);
 await shot('01-reader');
+await ev(`history.back()`);
+check(
+  '返回详情页',
+  await until(
+    `location.hash.startsWith('#/detail/') && document.querySelectorAll('.chapter__open').length === ${chapterCount}`,
+    15000,
+  ),
+  await ev('location.hash'),
+);
 
-/* 3. 书架追更 tab：详情已经写入了 17 章，不该报成新章 */
+/* 3. 详情页手动追更：只有点按钮才进列表 */
+const followBtn = await ev(`(() => {
+  const btn = document.querySelector('.btn--follow');
+  return btn ? btn.getAttribute('aria-pressed') + '|' + btn.textContent.trim() : 'none';
+})()`);
+check('详情页有追更按钮，初始未追更', followBtn === 'false|追更', followBtn);
+await ev(`document.querySelector('.btn--follow').click()`);
+const manual = await until(`(() => {
+  const e = (JSON.parse(localStorage.getItem('yohaku.follows') || '[]'))[0];
+  return !!e && e.manual === true && e.source === 'followtest' && e.total === ${chapterCount};
+})()`, 10000);
+const entry = JSON.parse((await follows()) ?? '[]')[0] ?? {};
+check(
+  '点追更立即进列表，带源、章节数和主动标记',
+  manual,
+  `id=${entry.id} source=${entry.source} total=${entry.total} manual=${entry.manual}`,
+);
+const pressed = await until(
+  `document.querySelector('.btn--follow')?.getAttribute('aria-pressed') === 'true'`,
+  5000,
+);
+check('按钮变成已追更', pressed, await ev(`document.querySelector('.btn--follow')?.textContent ?? ''`));
+await sleep(300);
+await shot('01b-detail-followed');
+await sleep(1500);
+
+/* 4. 书架追更 tab：详情已经写入了 17 章，不该报成新章 */
 await ev(`location.hash = '#/library/follow'`);
 check('追更列表出现这一行', await until(`document.querySelectorAll('.followrow').length > 0`, 15000));
 const seeded = await until(`(document.querySelector('.followrow .row__sub')?.textContent ?? '').includes('共 ${chapterCount} 章')`, 25000);
