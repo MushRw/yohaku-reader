@@ -23,14 +23,20 @@ jobs:
         with:
           fetch-depth: 0
 
-      # The mirror must never carry these even if a later commit forgets the
-      # ignore rules; fail loudly before pushing instead of leaking.
-      - name: Refuse to mirror private-only artifacts
-        run: |
-          if git ls-files | grep -E '^(yohaku-site\.ysrc|packages/site-api/src/site\.ts|sources/site/main\.js|sources/site/manifest\.json)$'; then
-            echo "private-only file is tracked; refusing to mirror" >&2
-            exit 1
-          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # The mirror must never carry private material even if a later commit
+      # forgets the ignore rules. `public-leak-check.mjs` is the same gate the
+      # scheduled audit runs against the public repo: forbidden paths, binaries
+      # and archives, every historical blob and commit message, and (from the
+      # SITE_PROFILE_B64 secret, decoded in memory) the real hosts and salts.
+      # It fails closed when the secret is missing and never prints matches.
+      - name: Refuse to mirror private content
+        env:
+          SITE_PROFILE_B64: ${{ secrets.SITE_PROFILE_B64 }}
+        run: node scripts/checks/public-leak-check.mjs --require-profile
 
       - name: Push code to the public mirror
         env:

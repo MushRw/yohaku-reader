@@ -19,6 +19,7 @@
     "test:live": "npm run build -w @yohaku/site && node scripts/test-live.mjs",
     "pack:site": "node --experimental-strip-types scripts/build-site-source.mjs && node scripts/pack-source.mjs sources/site out/yohaku-site.ysrc",
     "check": "node scripts/checks/run.mjs",
+    "check:public": "node scripts/checks/public-leak-check.mjs",
     "check:all": "npm run build && npm run check"
   }
 }

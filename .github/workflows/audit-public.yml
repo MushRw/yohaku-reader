@@ -1,0 +1,66 @@
+name: Audit the public mirror
+
+# The pre-push gate in `sync-public.yml` covers every push that goes through
+# this repository. It cannot stop a push that never touches this repo — a
+# leaked deploy key, a direct push from a laptop, a force-push rewriting the
+# public branch. This job checks what is actually on the public repo instead:
+# scans its entire reachable history (tree, blobs, commit messages) with the
+# same gate, requires it to stay an ancestor of this repo's main, and refuses
+# extra branches, tags or releases. Failure notifications are the alarm.
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+  workflow_run:
+    workflows: ['Mirror code to the public repo']
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    if: >-
+      github.repository == 'MushRw/yohaku' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check public refs, history and tree
+        env:
+          SITE_PROFILE_B64: ${{ secrets.SITE_PROFILE_B64 }}
+        run: |
+          set -euo pipefail
+          PUBLIC=https://github.com/MushRw/yohaku-reader.git
+
+          # A code-only mirror has exactly one ref. Extra branches or tags could
+          # carry content outside main, and a release tag would mean a release.
+          refs=$(git ls-remote --heads --tags "$PUBLIC")
+          if [ "$(printf '%s\n' "$refs" | wc -l)" -ne 1 ] || ! printf '%s\n' "$refs" | grep -q $'\trefs/heads/main$'; then
+            echo "public repo must have only refs/heads/main; found:" >&2
+            printf '%s\n' "$refs" >&2
+            exit 1
+          fi
+
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          for attempt in 1 2 3; do
+            if git fetch --no-tags "$PUBLIC" refs/heads/main:refs/remotes/public/main; then break; fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep 5
+          done
+
+          node scripts/checks/public-leak-check.mjs --rev=refs/remotes/public/main --require-profile
+
+          if ! git merge-base --is-ancestor refs/remotes/public/main origin/main; then
+            echo "public main is not an ancestor of private main (rewritten or foreign commits)" >&2
+            exit 1
+          fi
+          echo "public main is in sync: $(git rev-parse --short refs/remotes/public/main)"
