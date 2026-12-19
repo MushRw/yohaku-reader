@@ -1,5 +1,11 @@
 # UI / UX 待办
 
+> **2026-12-19 按新架构复核**：以下 22 条已在 2026-11-15 落地，复核时仍成立的有：返回键/`goBack`
+> （`lib/backButton.ts`、`lib/router.ts`）、骨架与加载态（`BannerSkeleton`/`ChipSkeleton`/`GridSkeleton`）、
+> 板块页（已改走 `activeSource().promoteList`，不再调已删除的 `api`）、`keepItems`、`ConfirmDialog`、
+> 离线首页文案。已失效的表述：「登录页返回」随应用层账号页一起删除；账号阅读记录只在本机，不再与云端合并。
+> 仍未覆盖的只有真机：`App.addListener('backButton')` 与安卓 SAF 本地源都需要安装包验证。
+
 来源：2026-11-15 的几轮 UI 评审。按「坏了 → 难看 → 不好用 → 锦上添花」排序。
 每项都写了落点文件，未标注「需决策」的直接做。
 

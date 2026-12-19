@@ -90,4 +90,4 @@ npm run pack:site     # → out/yohaku-site.ysrc，在「图源设置 → 导入
 
 ## 许可证
 
-私有项目，未附带许可证。
+[MIT](LICENSE)
