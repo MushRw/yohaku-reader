@@ -16,6 +16,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -440,49 +441,138 @@ function isOnScreen(el: HTMLElement | null, frame: HTMLElement | null): boolean 
 }
 
 /**
- * Scroll an element to `to` over a short ease-out curve.
+ * One keyboard turn, alive across frames.
+ *
+ * `shift` is the accumulated height change of pages *above* the viewport
+ * during this turn. Those pages leave the reader's view but still move every
+ * target below them; `shiftAbove` adds the delta here the moment a bitmap
+ * decodes, so the animation's coordinate frame follows the layout instead of
+ * snapping the page back to where the destination used to be.
+ */
+interface TurnSlot {
+  raf: number;
+  /** When the latest key press asked for a turn; a repeat within 600 ms continues from `target`. */
+  at: number;
+  /** When the current easing segment started (a re-anchor starts a new one). */
+  started: number;
+  duration: number;
+  /** Where the turn is heading in scrollTop coordinates, kept current. */
+  target: number;
+  /** Start of the current segment in layout-shift-free coordinates. */
+  from: number;
+  /**
+   * Destination for a plain screen step (no page edge in reach), in the same
+   * shift-free coordinates: layout above the viewport moves the page and the
+   * view together, so the logical destination does not move.
+   */
+  logicalTo: number;
+  /** Page whose top is the destination, or -1 for a screen step. */
+  edge: number;
+  /** Logical goal written on the previous frame; a change means the layout moved under the curve. */
+  logicalGoal: number;
+  shift: number;
+}
+
+const TURN_SLOT: TurnSlot = {
+  raf: 0,
+  at: 0,
+  started: 0,
+  duration: 0,
+  target: -1,
+  from: 0,
+  logicalTo: 0,
+  edge: -1,
+  logicalGoal: 0,
+  shift: 0,
+};
+
+/**
+ * Animate one page turn to an edge (or screen step) over a short ease-out.
  *
  * `scroll-behavior: smooth` would be one line, but its duration and curve are
  * browser-defined and read as sluggish next to the rest of the UI's motion.
- * Owning it also lets the caller keep the destination around: `slot` doubles as
- * the record a repeated key press measures from, so holding ArrowDown advances
- * page by page instead of re-deriving from a position the animation is still
- * passing through.
+ * Owning it also lets the destination be resolved live on every frame: pages
+ * above the viewport settle from their placeholder height to their real one
+ * while a turn is under way, and a fixed pixel target calculated before that
+ * lands in the wrong place (or, worse, the layout jump drags the page
+ * backwards mid-motion).
+ *
+ * Two coordinate systems keep the motion honest:
+ *  - `shift` moves with pages above the viewport. Content under the reader
+ *    stays put because both scrollTop and the destination move by the same
+ *    amount.
+ *  - `from`..`logicalGoal` is the ease in coordinates without that shift. If
+ *    the logical goal itself changes mid-flight (a page between the viewport
+ *    and the target changed height), the ease restarts from the current
+ *    position instead of jumping to the new interpolated point.
  */
-function animateScroll(
+function animateTurn(
   el: HTMLElement,
-  from: number,
-  to: number,
-  slot: { raf: number; target: number; at: number },
-  onDone?: () => void,
+  slot: TurnSlot,
+  opts: {
+    from: number;
+    /** Page index to land on, or -1 for a plain screen step. */
+    edge: number;
+    /** For a screen step: the destination in shift-free coordinates. */
+    logicalTo: number;
+    nodes: Array<HTMLDivElement | null>;
+    onDone?: () => void;
+  },
 ): void {
   cancelAnimationFrame(slot.raf);
-  slot.target = to;
-  slot.at = performance.now();
+  const { edge, nodes } = opts;
+  const clamp = (value: number) =>
+    Math.max(0, Math.min(Math.max(0, el.scrollHeight - el.clientHeight), value));
 
-  const distance = to - from;
+  slot.at = performance.now();
+  slot.started = slot.at;
+  slot.shift = 0;
+  slot.from = opts.from;
+  slot.logicalTo = opts.logicalTo;
+  slot.edge = edge;
+
+  const initialGoal = edge >= 0 ? (nodes[edge]?.offsetTop ?? slot.logicalTo) : slot.logicalTo;
+  slot.target = clamp(initialGoal);
+  slot.logicalGoal = slot.target;
+
+  const distance = Math.abs(slot.target - opts.from);
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (reduced || Math.abs(distance) < 2) {
-    el.scrollTop = to;
+  if (reduced || distance < 2) {
+    el.scrollTop = slot.target;
     slot.raf = 0;
-    onDone?.();
+    opts.onDone?.();
     return;
   }
 
   /* Longer travel gets a little more time: a full turn should feel deliberate,
      a small nudge should not crawl. */
-  const duration = Math.min(420, 190 + Math.abs(distance) * 0.22);
-  const started = performance.now();
+  slot.duration = Math.min(420, 190 + distance * 0.22);
+
   const tick = (now: number) => {
-    const progress = Math.min(1, (now - started) / duration);
+    const max = Math.max(0, el.scrollHeight - el.clientHeight);
+    const rawGoal = edge >= 0 ? (nodes[edge]?.offsetTop ?? slot.target) : slot.logicalTo + slot.shift;
+    const goal = Math.max(0, Math.min(max, rawGoal));
+    const logicalGoal = goal - slot.shift;
+
+    if (Math.abs(logicalGoal - slot.logicalGoal) > 0.5) {
+      /* The layout moved the endpoint itself. Start a fresh ease where the
+         reader is; moving them to the new interpolated point on this frame
+         would read as a jump. */
+      slot.from = el.scrollTop - slot.shift;
+      slot.started = now;
+    }
+    slot.logicalGoal = logicalGoal;
+    slot.target = goal;
+
+    const progress = Math.min(1, (now - slot.started) / slot.duration);
     const eased = 1 - Math.pow(1 - progress, 3);
-    el.scrollTop = from + distance * eased;
+    el.scrollTop = slot.from + (logicalGoal - slot.from) * eased + slot.shift;
     if (progress < 1) {
       slot.raf = requestAnimationFrame(tick);
       return;
     }
     slot.raf = 0;
-    onDone?.();
+    opts.onDone?.();
   };
   slot.raf = requestAnimationFrame(tick);
 }
@@ -789,6 +879,9 @@ function ChapterSurface({
   const scrollerRef = useRef<HTMLDivElement>(null);
   const pageRefs = useRef<Array<HTMLDivElement | null>>([]);
   const trackRef = useRef<HTMLDivElement>(null);
+  /* Keyboard paging state; declared up here because `landAt` has to stop a
+     turn in flight before jumping somewhere else. */
+  const turnRef = useRef<TurnSlot>({ ...TURN_SLOT });
   /* One budget per chapter: the surface is keyed by chapter id, so opening the
      next one starts with a fresh allowance instead of inheriting a spent one. */
   const hedgeBudget = useRef<HedgeBudget>({ tokens: HEDGE_TOKENS_START });
@@ -957,6 +1050,11 @@ function ChapterSurface({
 
     const start = goal();
     if (start == null) return;
+    /* A key turn still in flight would keep writing its own scrollTop over
+       the jump. */
+    cancelAnimationFrame(turnRef.current.raf);
+    turnRef.current.raf = 0;
+    turnRef.current.target = -1;
     el.scrollTo({ top: start, behavior: 'auto' });
 
     cancelAnimationFrame(settleRef.current);
@@ -1354,7 +1452,30 @@ function ChapterSurface({
    * Page boundaries still win when they are about a screen away, so ordinary
    * chapters land exactly on a page instead of half a line into one.
    */
-  const turnRef = useRef({ raf: 0, target: -1, at: 0 });
+  /*
+   * A page above the viewport changed height, so everything below it moved.
+   *
+   * Placeholder heights are estimates until the bitmap decodes; when a page
+   * the reader already scrolled past turns out taller than its placeholder,
+   * the comic under their eyes is pushed down in one frame — mid-turn that
+   * reads as the page dipping before it goes on up. Shifting the scroll
+   * position by the same delta keeps what is on screen still.
+   *
+   * While a key turn is running its coordinate frame moves with the layout:
+   * `shift` tells the animation how far its targets have travelled. Because
+   * the whole frame moves together (the reader's view and every page below
+   * the grown one), the turn neither snaps back nor loses its destination.
+   */
+  const shiftAbove = useCallback((delta: number) => {
+    const el = scrollerRef.current;
+    if (!el || !delta) return;
+    const turn = turnRef.current;
+    if (turn.raf) {
+      turn.shift += delta;
+      turn.target += delta;
+    }
+    el.scrollTop += delta;
+  }, []);
 
   const step = useCallback(
     (direction: 1 | -1) => {
@@ -1367,8 +1488,10 @@ function ChapterSurface({
       const turn = turnRef.current;
       /* Holding a key repeats faster than the scroll position can follow, so a
          repeat measures from the previous target instead of from wherever the
-         animation happens to be. */
-      const carried = turn.target >= 0 && now - turn.at < 600;
+         animation happens to be. Only while that animation is still running:
+         once it lands, scrollTop is the truth and a layout shift under the
+         feet may have moved it since `target` was written. */
+      const carried = turn.target >= 0 && turn.raf !== 0 && now - turn.at < 600;
       const base = carried ? turn.target : el.scrollTop;
 
       const index = indexAtOffset(base + viewport * 0.35);
@@ -1383,22 +1506,32 @@ function ChapterSurface({
       const edgeTop = nodes[edge]?.offsetTop ?? null;
 
       let target = base + direction * viewport * 0.88;
+      let aimsAtEdge = false;
       if (edgeTop != null) {
         const distance = (edgeTop - base) * direction;
-        if (distance > 1 && distance <= viewport * 1.2) target = edgeTop;
+        if (distance > 1 && distance <= viewport * 1.2) {
+          target = edgeTop;
+          aimsAtEdge = true;
+        }
       }
 
       const max = el.scrollHeight - viewport;
       target = Math.max(0, Math.min(max, Math.round(target)));
       if (Math.abs(target - el.scrollTop) < 1 && !carried) return;
 
-      animateScroll(el, el.scrollTop, target, turnRef.current, () => {
-        /* Images that decoded mid-turn moved the boundary; land on it exactly
-           rather than a few lines short. */
-        const settled = nodes[edge]?.offsetTop;
-        if (target === edgeTop && settled != null && Math.abs(el.scrollTop - settled) > 6) {
-          el.scrollTop = settled;
-        }
+      animateTurn(el, turnRef.current, {
+        from: el.scrollTop,
+        edge: aimsAtEdge ? edge : -1,
+        logicalTo: target,
+        nodes,
+        onDone: () => {
+          /* Final guard: if a page settled to a fractional offset while the
+             turn landed, pin to it exactly. */
+          const settled = aimsAtEdge ? nodes[edge]?.offsetTop : null;
+          if (settled != null && Math.abs(el.scrollTop - settled) > 6) {
+            el.scrollTop = settled;
+          }
+        },
       });
     },
     [indexAtOffset, total],
@@ -1479,6 +1612,10 @@ function ChapterSurface({
 
       if (event.key === 'Home' || event.key === 'End') {
         const edge = event.key === 'Home' ? 0 : total - 1;
+        /* A key turn still in flight would keep writing scrollTop over the
+           jump `landAt` is about to make. */
+        cancelAnimationFrame(turnRef.current.raf);
+        turnRef.current.raf = 0;
         turnRef.current.target = -1;
         jumpTo(edge);
         return;
@@ -1642,6 +1779,7 @@ function ChapterSurface({
                 hero={current}
                 open={firstScreen}
                 onHeroReady={heroDone}
+                onShift={shiftAbove}
               />
             </div>
           ))}
@@ -2022,6 +2160,7 @@ const PageView = memo(function PageView({
   hero,
   open,
   onHeroReady,
+  onShift,
 }: {
   albumId: string;
   /** Source the chapter belongs to; disk pages are namespaced by it. */
@@ -2042,6 +2181,8 @@ const PageView = memo(function PageView({
   /** False while the hero page is still the only thing allowed to load. */
   open: boolean;
   onHeroReady: () => void;
+  /** A page above the viewport changed height; see `shiftAbove`. */
+  onShift: (delta: number) => void;
 }) {
   const holderRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -2431,6 +2572,49 @@ const PageView = memo(function PageView({
    */
   const aspectRatio = dims ? `${dims.w} / ${dims.h}` : `${ratio} / 1`;
   const style = { aspectRatio, width: '100%' } as CSSProperties;
+
+  /*
+   * Report a height change caused by this page's own bitmap arriving, so the
+   * reader can hold the view still when the page is already behind them.
+   *
+   * Measuring after the commit rather than in `onLoad` is deliberate: the
+   * placeholder-to-real swap is applied by the aspect-ratio style in this
+   * exact commit, and reading the box before it would compare the old box
+   * with itself. Width is recorded alongside height because a zoom or a window
+   * resize changes every page at once — `applyZoom` already keeps the anchor,
+   * and treating those as independent deltas would count the same shift once
+   * per page above.
+   *
+   * The scroller turns browser scroll anchoring off (see `.reader__scroll`):
+   * the browser's own correction fires when a bitmap lands, and the key-turn
+   * animation then writes its next frame from a coordinate system that never
+   * heard of that correction — snapping the page backwards by the same delta
+   * before continuing. One owner for the correction is what makes it smooth.
+   */
+  const lastBoxRef = useRef<{ w: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    const page = holderRef.current;
+    if (!page) return;
+    const rect = page.getBoundingClientRect();
+    const last = lastBoxRef.current;
+    lastBoxRef.current = { w: rect.width, h: rect.height };
+    if (!last) return;
+    if (Math.abs(rect.width - last.w) > 0.5) return;
+    const delta = rect.height - last.h;
+    if (Math.abs(delta) < 0.5) return;
+    /* The scroller's own ref is attached after its children's layout effects
+       on first mount. Reading it before recording the baseline would bail out
+       on that first run and leave `last` null, turning every later decode into
+       a "first measurement" that never reports a shift. */
+    const scroller = scrollRoot.current;
+    if (!scroller) return;
+    /* A page straddling the top edge owns the anchor: its own top does not
+       move when its own height changes. Only a page entirely above it drags
+       everything being read along. */
+    const pageTop = rect.top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+    if (pageTop + last.h > scroller.scrollTop + 0.5) return;
+    onShift(delta);
+  }, [aspectRatio, scrollRoot, onShift]);
 
   /*
    * The observed element must be stable across every state. Keeping it as a

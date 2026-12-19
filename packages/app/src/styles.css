@@ -2736,6 +2736,13 @@ a {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  /*
+   * The reader compensates page-height changes itself (`shiftAbove` in
+   * reader.tsx). Browser scroll anchoring would do it a second time as soon as
+   * a page bitmap settles, and the keyboard turn animation — which writes its
+   * own scrollTop every frame — then snaps content back down before going on.
+   */
+  overflow-anchor: none;
 }
 
 /*
