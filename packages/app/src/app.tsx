@@ -73,7 +73,7 @@ function AppView() {
      on a capability. */
   useEffect(() => {
     const { caps } = active;
-    if (route.name === 'discover' && !(caps.weekly || (caps.categories && caps.popular))) {
+    if (route.name === 'discover' && !(caps.weekly || caps.schedule || (caps.categories && caps.popular))) {
       navigate({ name: 'home' } as Route, true);
     } else if (route.name === 'search' && !caps.search) {
       navigate({ name: 'home' } as Route, true);
@@ -381,7 +381,7 @@ function BottomNav({
      explains itself. 发现 and 搜索 are the two whose whole purpose is a
      capability, so those go. */
   const tabs = TABS.filter((tab) => {
-    if (tab.name === 'discover') return caps.weekly || (caps.categories && caps.popular);
+    if (tab.name === 'discover') return caps.weekly || caps.schedule || (caps.categories && caps.popular);
     if (tab.name === 'search') return caps.search;
     return true;
   });

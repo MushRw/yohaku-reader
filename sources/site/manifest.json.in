@@ -15,9 +15,11 @@
     "promote": true,
     "categories": true,
     "weekly": true,
+    "schedule": true,
     "random": true,
     "account": true,
     "favoriteFolders": true,
+    "history": true,
     "lines": true
   }
 }

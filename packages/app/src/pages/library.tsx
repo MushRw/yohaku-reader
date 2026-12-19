@@ -185,10 +185,14 @@ function FilterField({
 
 function RecentShelf() {
   const [recent, setRecent] = useState<RecentEntry[]>(readRecent);
+  /** The account's own reading history, as the server knows it. */
+  const [cloud, setCloud] = useState<ComicSummary[]>([]);
   const [filter, setFilter] = useState('');
   /** The entry whose ⋯ menu is open, if any. */
   const [menu, setMenu] = useState<RecentEntry | null>(null);
   const { toast } = useApp();
+  const source = activeSource();
+  const user = useAccount();
 
   /*
    * The row opens the reader, so the second action needs a menu — a chevron
@@ -219,13 +223,39 @@ function RecentShelf() {
   }, [menu]);
 
   /*
-   * History is this device's, and only this device's.
-   *
-   * It used to be the local list plus whatever the account had watched
-   * elsewhere, which meant one comic could appear twice and a reader without an
-   * account got a shorter page for reasons the screen never explained. The
-   * account's history endpoint went with the site client.
+   * The server's reading history, when the source keeps one and someone is
+   * signed in. Local history knows which chapter was read on this device; the
+   * server lists albums. Every recent entry records its album id, so the cloud
+   * block only adds what this device has never opened — the same comic used to
+   * appear twice, once per block. A failed request stays silent: the local
+   * list is still a complete answer for this device.
    */
+  const signedIn = user !== null;
+  useEffect(() => {
+    setCloud([]);
+    if (!source.caps.history || !source.history || !signedIn) return;
+    let dead = false;
+    source
+      .history({ index: 1 })
+      .then((page) => {
+        if (!dead) setCloud(page.items);
+      })
+      .catch(() => {
+        if (!dead) setCloud([]);
+      });
+    return () => {
+      dead = true;
+    };
+  }, [source, signedIn]);
+
+  const localAlbums = useMemo(
+    () => new Set(recent.map((entry) => String(entry.albumId ?? entry.id))),
+    [recent],
+  );
+  const cloudOnly = useMemo(
+    () => cloud.filter((item) => !localAlbums.has(String(item.id))),
+    [cloud, localAlbums],
+  );
 
   const needle = filter.trim().toLowerCase();
   const shownRecent = useMemo(
@@ -235,12 +265,21 @@ function RecentShelf() {
         : recent,
     [recent, needle],
   );
-  if (recent.length === 0) {
+  const shownCloud = useMemo(
+    () =>
+      needle
+        ? cloudOnly.filter((item) =>
+            matches(needle, item.name, cleanAuthor(item.author), String(item.id), ...(item.tags ?? [])),
+          )
+        : cloudOnly,
+    [cloudOnly, needle],
+  );
+  if (recent.length === 0 && cloudOnly.length === 0) {
     return <StateView icon="library" title="还没有阅读记录" detail="打开任意一本漫画后会出现在这里" />;
   }
 
-  const total = recent.length;
-  const nothingMatched = shownRecent.length === 0;
+  const total = recent.length + cloudOnly.length;
+  const nothingMatched = shownRecent.length === 0 && shownCloud.length === 0;
 
   return (
     <>
@@ -304,6 +343,32 @@ function RecentShelf() {
         </div>
       ) : null}
 
+      {shownCloud.length > 0 ? (
+        <div className="section">
+          <div className="section__head">
+            <div className="section__title">账号阅读记录</div>
+          </div>
+          <div className="rows">
+            {shownCloud.map((item) => (
+              <button
+                key={String(item.id)}
+                className="row recent"
+                onClick={() => navigate({ name: 'detail', id: String(item.id), src: srcParam(source.id) })}
+              >
+                <span className="recent__cover">
+                  <CloudThumb albumId={String(item.id)} source={source.id} />
+                </span>
+                <span className="row__label">
+                  <span className="recent__name">{item.name}</span>
+                  <div className="row__sub">记在账号里 · 换设备也能看到</div>
+                </span>
+                <Icon name="right" size={16} strokeWidth={2.2} />
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       <ActionSheet
         open={menu !== null}
         title={menu?.name ?? ''}
@@ -352,6 +417,12 @@ function RecentThumb({ entry }: { entry: RecentEntry }) {
   const albumId = entry.albumId ?? entry.id;
   /* The album id doubles as the mirror slot, same as `ComicCard`. */
   const sources = useAlbumCover(albumId, Number(albumId) || 0, entry.source);
+  return <LazyImage sources={sources} alt="" />;
+}
+
+/** Thumbnail of a cloud-history row: the album id is all the row needs. */
+function CloudThumb({ albumId, source }: { albumId: string; source: string }) {
+  const sources = useAlbumCover(albumId, Number(albumId) || 0, source);
   return <LazyImage sources={sources} alt="" />;
 }
 

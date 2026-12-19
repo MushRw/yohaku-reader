@@ -53,6 +53,11 @@ export interface SourceCaps {
   categories: boolean;
   /** A periodic chart. */
   weekly: boolean;
+  /**
+   * A release schedule by weekday: `schedule(day, req)` lists what updates on
+   * that day (1 = Monday … 7 = Sunday).
+   */
+  schedule: boolean;
   /** "Give me something random". */
   random: boolean;
   /** Server-curated home sections. */
@@ -86,6 +91,12 @@ export interface SourceCaps {
    * the list to one of them.
    */
   favoriteFolders: boolean;
+  /**
+   * The signed-in account keeps a reading history on the server, so another
+   * device sees what this one has opened: `history(req)` pages through it.
+   * Only meaningful together with `account`.
+   */
+  history: boolean;
 }
 
 /**
@@ -269,6 +280,12 @@ export interface Source {
   categories?(): Promise<Category[]>;
   weekly?(): Promise<WeekIssue[]>;
   weeklyAlbums?(issueId: string): Promise<SourcedSummary[]>;
+  /**
+   * One weekday of the release schedule. `day` is 1 (Monday) through 7
+   * (Sunday); the app labels the chips and never invents a day the source did
+   * not recognise.
+   */
+  schedule?(day: number, req: PageRequest): Promise<AlbumPage>;
   random?(): Promise<SourcedSummary[]>;
   promote?(): Promise<PromoteSection[]>;
   promoteList?(id: string, page?: number): Promise<SourcedSummary[]>;
@@ -312,6 +329,14 @@ export interface Source {
    * (an empty `folder`), so returning only the named folders is right.
    */
   favoriteFolders?(): Promise<FavoriteFolder[]>;
+  /**
+   * The signed-in account's reading history, newest first.
+   *
+   * Only meaningful with `caps.history`: the app only shows the section when
+   * the source says it keeps one and someone is signed in. A signed-out
+   * caller gets an empty page rather than an error.
+   */
+  history?(req: PageRequest): Promise<AlbumPage>;
   /**
    * Add or remove one album, as the server decides.
    *

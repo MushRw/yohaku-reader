@@ -72,11 +72,13 @@ node scripts/pack-source.mjs examples/demo out/demo.ysrc
 | `search` | 显示搜索页与首页放大镜 |
 | `popular` + `categories` | 发现页显示分类浏览 |
 | `weekly` | 发现页显示周榜 |
+| `schedule` | 发现页显示排期（按星期） |
 | `random` | 发现页显示「随便看看」 |
 | `promote` | 首页显示「推荐」位 |
 | `hotTags` | 搜索页显示热门词 |
 | `account` | 图源设置里出现「账号」：登录、退出、收藏 |
 | `favoriteFolders` | 收藏页顶部出现收藏夹切换（需同时声明 `account`） |
+| `history` | 书架「最近阅读」里补出账号的云端阅读记录（需同时声明 `account`） |
 
 没声明的能力，对应的入口不会出现；声明了却没实现，调用时会报「没有实现 xxx」。
 
@@ -129,6 +131,7 @@ cover(item, slot)   -> [封面 URL]   ← 同步
 categories()        -> [{ id, name, slug? }]
 weekly()            -> [{ id, title?, time? }]
 weeklyAlbums(id)    -> [{ id, name, … }]
+schedule(day, req)  -> { items, total?, next? }   // day 1=周一 … 7=周日
 random()            -> [{ id, name, … }]
 promote()           -> [{ id, title, content: […] }]
 promoteList(id, p)  -> [{ id, name, … }]
@@ -143,6 +146,9 @@ toggleFavorite(id)             -> { added, message }
 
 /* 只有声明了 caps.favoriteFolders 才需要 */
 favoriteFolders()              -> [{ id, name, count? }]
+
+/* 只有声明了 caps.history 才需要（没登录时返回空列表） */
+history(req)                   -> { items, total?, next? }
 ```
 
 `signIn` 抛出的错误会被原样显示给用户，所以抛服务器自己的话（「无效的用户名和

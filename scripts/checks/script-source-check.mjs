@@ -281,6 +281,18 @@ const FEATURE_JS = `
   async random() {
     return [{ id: 'r1', name: '随机抽到的书', total_photos: 1 }];
   },
+  async schedule(day, req) {
+    return {
+      items: [{ id: 's' + day, name: '排期 周' + day, author: '排期', total_photos: 1 }],
+      next: undefined,
+    };
+  },
+  async history(req) {
+    return {
+      items: [{ id: 'h1', name: '云端读过的书', author: '别人', total_photos: 1 }],
+      next: undefined,
+    };
+  },
   async album(id) {
     return { id: id, name: '书 ' + id, author: '某', total_photos: 1 };
   },
@@ -302,7 +314,15 @@ writeFileSync(
         ...MANIFEST,
         id: 'feature',
         name: '特性源',
-        caps: { latest: true, weekly: true, random: true, account: true, favoriteFolders: true },
+        caps: {
+          latest: true,
+          weekly: true,
+          schedule: true,
+          random: true,
+          account: true,
+          favoriteFolders: true,
+          history: true,
+        },
       }),
     },
     { name: 'main.js', data: FEATURE_JS },
@@ -719,6 +739,56 @@ const weekSwitched = await until(
 check('切一期就换成那一期的条目', weekSwitched, '');
 await shot('08a-weekly');
 
+/* --- 排期：按星期切 ---------------------------------------------- */
+/* 发现页周榜是默认 tab（特性源没有分类），排期是第二个 tab。 */
+await ev(`
+  (() => {
+    const btn = [...document.querySelectorAll('.segmented button')].find((b) => b.textContent.trim() === '排期');
+    if (btn) btn.click();
+    return !!btn;
+  })()
+`);
+const scheduleUp = await until(
+  `(() => {
+    const feed = document.querySelector('.feed:not([hidden])');
+    const title = feed && feed.querySelector('.card__title');
+    return !!title && /^排期 周[1-7]$/.test(title.textContent || '');
+  })()`,
+  15000,
+);
+const weekdayChips = await ev(`
+  [...document.querySelectorAll('.feed:not([hidden]) .chips .chip')].map((n) => n.textContent.trim()).join('|')
+`);
+check(
+  '声明 schedule 的源出现排期页与星期 chips',
+  scheduleUp && weekdayChips === '周一|周二|周三|周四|周五|周六|周日',
+  `chips=${weekdayChips}`,
+);
+await ev(`
+  (() => {
+    const chip = [...document.querySelectorAll('.feed:not([hidden]) .chips .chip')].find((n) => n.textContent.trim() === '周一');
+    if (chip) chip.click();
+    return !!chip;
+  })()
+`);
+const mondayUp = await until(
+  `document.querySelector('.feed:not([hidden]) .card__title')?.textContent === '排期 周1'`,
+  10000,
+);
+await ev(`
+  (() => {
+    const chip = [...document.querySelectorAll('.feed:not([hidden]) .chips .chip')].find((n) => n.textContent.trim() === '周二');
+    if (chip) chip.click();
+    return !!chip;
+  })()
+`);
+const tuesdayUp = await until(
+  `document.querySelector('.feed:not([hidden]) .card__title')?.textContent === '排期 周2'`,
+  10000,
+);
+check('点星期切到当天的排期', mondayUp && tuesdayUp, `now=${await ev(`document.querySelector('.feed:not([hidden]) .card__title')?.textContent`)}`);
+await shot('08d-schedule');
+
 const shuffleBtn = await ev(
   `[...document.querySelectorAll('button')].some((b) => b.textContent.includes('随便看看'))`,
 );
@@ -797,6 +867,27 @@ check(
   `cards=${await ev(`document.querySelectorAll('.grid .card').length`)}`,
 );
 await shot('08c-favorites-folders');
+
+/* --- 云端阅读记录：登录态源在最近阅读里补出 ---------------------- */
+await ev(`location.hash = '#/library'`);
+const cloudUp = await until(
+  `document.body.textContent.includes('账号阅读记录') && document.body.textContent.includes('云端读过的书')`,
+  15000,
+);
+check('登录态源在最近阅读里补出账号阅读记录', cloudUp, '');
+await shot('08e-cloud-history');
+await ev(`
+  (() => {
+    const row = [...document.querySelectorAll('.row')].find((r) => r.textContent.includes('云端读过的书'));
+    if (row) row.click();
+    return !!row;
+  })()
+`);
+const cloudOpened = await until(
+  `location.hash.includes('/detail/h1') && location.hash.includes('src=feature') && document.body.textContent.includes('书 h1')`,
+  15000,
+);
+check('账号阅读记录带源进详情', cloudOpened, `hash=${await ev('location.hash')}`);
 
 /* --- 结果 -------------------------------------------------------- */
 await sleep(500);

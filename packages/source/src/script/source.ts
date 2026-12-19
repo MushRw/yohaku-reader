@@ -355,6 +355,11 @@ export class ScriptSource implements Source {
     );
   }
 
+  schedule(day: number, req: PageRequest): Promise<AlbumPage> {
+    if (!this.caps.schedule) this.unsupported('schedule');
+    return this.invoke<unknown>('schedule', [day, req]).then((raw) => this.pageOf(raw, '排期'));
+  }
+
   random(): Promise<SourcedSummary[]> {
     if (!this.caps.random) this.unsupported('random');
     return this.invoke<unknown>('random', []).then((raw) => this.listOf(raw, '随机'));
@@ -520,6 +525,11 @@ export class ScriptSource implements Source {
       out.push({ id, name, ...(count !== undefined ? { count } : {}) });
     }
     return out;
+  }
+
+  history(req: PageRequest): Promise<AlbumPage> {
+    if (!this.caps.history) this.unsupported('history');
+    return this.invoke<unknown>('history', [req]).then((raw) => this.pageOf(raw, '阅读记录'));
   }
 
   async toggleFavorite(id: string): Promise<{ added: boolean | null; message: string }> {

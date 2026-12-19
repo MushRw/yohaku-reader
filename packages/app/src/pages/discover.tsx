@@ -30,11 +30,12 @@ import {
   StateView,
 } from '../components/ui';
 
-type Tab = 'category' | 'week';
+type Tab = 'category' | 'week' | 'schedule';
 
 const TABS = [
   { value: 'category', label: '分类' },
   { value: 'week', label: '周榜' },
+  { value: 'schedule', label: '排期' },
 ] as const;
 
 /** `mr` newest, `mv` most viewed, `mp` most favourited — see `CategoryOrder`. */
@@ -46,6 +47,23 @@ const ORDERS: ReadonlyArray<{ value: CategoryOrder; label: string }> = [
 
 /** How many editions the picker shows; the feed publishes ~34. */
 const ISSUE_LIMIT = 20;
+
+/** One row of the release schedule's weekday chips: 1 = Monday … 7 = Sunday. */
+const WEEKDAYS: ReadonlyArray<{ value: number; label: string }> = [
+  { value: 1, label: '周一' },
+  { value: 2, label: '周二' },
+  { value: 3, label: '周三' },
+  { value: 4, label: '周四' },
+  { value: 5, label: '周五' },
+  { value: 6, label: '周六' },
+  { value: 7, label: '周日' },
+];
+
+/** Today's weekday in the server's numbering (Sunday is 7, not 0). */
+function todayWeekday(): number {
+  const day = new Date().getDay();
+  return day === 0 ? 7 : day;
+}
 
 /** Which tab the user was last on, so a return trip does not reset to 分类. */
 let lastTab: Tab = 'category';
@@ -65,28 +83,40 @@ export function DiscoverPage() {
      exactly what a bare OPDS catalogue does. */
   const canBrowse = caps.categories && caps.popular;
   const canWeek = caps.weekly;
-  if (!canBrowse && !canWeek) {
+  const canSchedule = caps.schedule;
+  if (!canBrowse && !canWeek && !canSchedule) {
     return (
       <StateView
         icon="info"
         title="当前图源没有发现页"
-        detail="它没有可按分类浏览的内容，也没有周榜。用搜索，或者去首页看最新。"
+        detail="它没有可按分类浏览的内容，也没有周榜或排期。用搜索，或者去首页看最新。"
       />
     );
   }
-  return <DiscoverBody canBrowse={canBrowse} canWeek={canWeek} />;
+  return <DiscoverBody canBrowse={canBrowse} canWeek={canWeek} canSchedule={canSchedule} />;
 }
 
-function DiscoverBody({ canBrowse, canWeek }: { canBrowse: boolean; canWeek: boolean }) {
+function DiscoverBody({
+  canBrowse,
+  canWeek,
+  canSchedule,
+}: {
+  canBrowse: boolean;
+  canWeek: boolean;
+  canSchedule: boolean;
+}) {
   const owner = activeSource();
   /* A tab that cannot answer is not shown. */
-  const tabs = TABS.filter((item) => (item.value === 'week' ? canWeek : canBrowse));
+  const tabs = TABS.filter((item) =>
+    item.value === 'week' ? canWeek : item.value === 'schedule' ? canSchedule : canBrowse,
+  );
   const [tab, setTab] = useState<Tab>(() =>
     tabs.some((item) => item.value === lastTab) ? lastTab : (tabs[0]?.value ?? 'category'),
   );
   const [seen, setSeen] = useState<Record<Tab, boolean>>({
-    category: true,
+    category: lastTab === 'category',
     week: lastTab === 'week',
+    schedule: lastTab === 'schedule',
   });
   const { toast } = useApp();
   const [shuffling, setShuffling] = useState(false);
@@ -148,6 +178,11 @@ function DiscoverBody({ canBrowse, canWeek }: { canBrowse: boolean; canWeek: boo
       {canWeek ? (
         <div className={`feed${tabs.length > 1 ? '' : ' feed--lead'}`} hidden={tab !== 'week'}>
           {seen.week ? <WeekFeed /> : null}
+        </div>
+      ) : null}
+      {canSchedule ? (
+        <div className={`feed${tabs.length > 1 ? '' : ' feed--lead'}`} hidden={tab !== 'schedule'}>
+          {seen.schedule ? <ScheduleFeed /> : null}
         </div>
       ) : null}
     </>
@@ -365,6 +400,69 @@ function WeekFeed() {
             <ComicCard key={`${item.id}-${i}`} item={item} eager={i < 6} rank={i + 1} />
           ))}
         </div>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+
+/**
+ * 排期：按星期看今天更新的作品。
+ *
+ * 接口的 `date` 是 1=周一 … 7=周日（各抓一周核对过更新日），`date=0`
+ * 不是「全部」而是另一批未排期的旧作，所以这里只给星期 chips。默认选中
+ * 今天；每页 40 条，带着 `pageSize: 40` 让最后一页不满时直接停下，不必
+ * 为了一个空页多打一次请求。切星期和切周榜一样清空旧列表，不保留上一个
+ * 星期的行。
+ */
+function ScheduleFeed() {
+  const source = activeSource();
+  const [day, setDay] = useState<number>(todayWeekday);
+
+  const list = usePagedList<ComicSummary>(
+    (page) => source.schedule!(day, { index: page }).then((result) => result.items),
+    `sched:${source.id}:${day}`,
+    { pageSize: 40 },
+  );
+  const sentinel = useSentinel(list.loadMore, list.items.length > 0);
+
+  return (
+    <div className="load-fade">
+      <div className="discover__bar">
+        <div className="chips chips--scroll" role="tablist" aria-label="排期星期">
+          {WEEKDAYS.map((item) => (
+            <button
+              key={item.value}
+              className={`chip${day === item.value ? ' chip--on' : ''}`}
+              role="tab"
+              aria-selected={day === item.value}
+              onClick={() => setDay(item.value)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {list.items.length === 0 ? (
+        list.error ? (
+          <StateView title="排期加载失败" detail={list.error.message} actionLabel="重试" onAction={list.retry} />
+        ) : list.done ? (
+          <StateView icon="library" title="这一天还没有排期" detail="换一天看看" />
+        ) : (
+          <GridSkeleton />
+        )
+      ) : (
+        <>
+          <div className="grid">
+            {list.items.map((item, i) => (
+              <ComicCard key={`${item.id}-${i}`} item={item} eager={i < 6} />
+            ))}
+          </div>
+          <div ref={sentinel} style={{ height: 1 }} />
+          <ListFoot loading={list.loading} error={list.error} done={list.done} onRetry={list.retry} />
+        </>
       )}
     </div>
   );

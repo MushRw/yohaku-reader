@@ -31,11 +31,13 @@ const CAPS: SourceCaps = {
   popular: true,
   categories: true,
   weekly: true,
+  schedule: true,
   random: true,
   promote: true,
   hotTags: true,
   account: true,
   favoriteFolders: false,
+  history: true,
   lines: false,
 };
 
@@ -146,6 +148,16 @@ export class SiteSource implements Source {
     return items.map((item) => ({ ...item, source: this.id }));
   }
 
+  async schedule(day: number, req: PageRequest): Promise<AlbumPage> {
+    const page = this.pageOf(req);
+    /* `type=0` and a numeric date: the live endpoint rejects an absent type
+       and answers the same rows for every type value. 1..7 is Monday..Sunday,
+       clamped because the caller may come from a stale route. */
+    const date = Math.max(1, Math.min(7, Math.trunc(Number(day)) || 1));
+    const items = await this.api.serialization({ type: '0', date, page });
+    return this.page(items, page);
+  }
+
   async random(): Promise<SourcedSummary[]> {
     const items = await this.api.randomAlbums();
     return items.map((item) => ({ ...item, source: this.id }));
@@ -162,6 +174,11 @@ export class SiteSource implements Source {
 
   hotTags(): Promise<string[]> {
     return this.api.hotTags();
+  }
+
+  async history(req: PageRequest): Promise<AlbumPage> {
+    const page = this.pageOf(req);
+    return this.page(await this.api.history(page), page);
   }
 }
 

@@ -44,6 +44,11 @@ function fakeApi() {
       calls.push(['read', id]),
       { id, name: 'payload', images: [{ page: 1, image: '/media/1.jpg' }], scramble_id: 220980 }
     ),
+    serialization: async (options) => (
+      calls.push(['serialization', options]),
+      rows(2, 's')
+    ),
+    history: async (page) => (calls.push(['history', page]), rows(1, 'h')),
     imageSources: (path, slot) => (calls.push(['imageSources', path, slot]), [`img:${path}:${slot}`]),
   };
 }
@@ -121,6 +126,19 @@ const pages = await s.pages('456');
 check('pages hand back the payload untouched', pages.payload.scramble_id, 220980);
 check('pages carry no headers unless a source needs them', pages.headers, undefined);
 
+/* ---------------------------------------------------- schedule / history */
+
+const scheduled = await s.schedule(2, { index: 3 });
+check('schedule asks for the clamped weekday and page', api.calls.at(-1), [
+  'serialization',
+  { type: '0', date: 2, page: 3 },
+]);
+check('schedule rows carry their origin', scheduled.items.map((i) => i.source), ['site', 'site']);
+check('schedule clamps an out-of-range day', (await s.schedule(9, { index: 1 }), api.calls.at(-1)?.[1]?.date), 7);
+const historyPage = await s.history({ index: 2 });
+check('history asks for the requested page', api.calls.at(-1), ['history', 2]);
+check('history rows carry their origin', historyPage.items.map((i) => i.id + ':' + i.source), ['1:site']);
+
 /* ----------------------------------------------------------------- cover */
 
 check('covers delegate to the source mirrors', s.cover({ id: '1', name: 'x', image: '/media/a.jpg' }, 4), [
@@ -135,6 +153,7 @@ check('the built-in source claims everything it has', s.caps, {
   popular: true,
   categories: true,
   weekly: true,
+  schedule: true,
   random: true,
   promote: true,
   hotTags: true,
@@ -142,6 +161,7 @@ check('the built-in source claims everything it has', s.caps, {
   /* The built-in source has one flat favourites list; folders are a script
      source capability (`favoriteFolders`). */
   favoriteFolders: false,
+  history: true,
   /* The line list lives in the script source: the built-in one has a single
      address baked in at build time. */
   lines: false,

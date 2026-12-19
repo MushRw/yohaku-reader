@@ -81,11 +81,13 @@ const CAP_KEYS: Array<keyof SourceCaps> = [
   'popular',
   'categories',
   'weekly',
+  'schedule',
   'random',
   'promote',
   'hotTags',
   'account',
   'favoriteFolders',
+  'history',
   'lines',
 ];
 
@@ -97,11 +99,13 @@ export function noCaps(): SourceCaps {
     popular: false,
     categories: false,
     weekly: false,
+    schedule: false,
     random: false,
     promote: false,
     hotTags: false,
     account: false,
     favoriteFolders: false,
+    history: false,
     lines: false,
   };
 }

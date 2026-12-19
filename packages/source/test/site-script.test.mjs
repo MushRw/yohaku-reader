@@ -121,6 +121,18 @@ const host = {
     }
     if (path === '/week/filter') return reply([ALBUM, { ...ALBUM, id: '1033834' }]);
     if (path === '/random_recommend') return reply([{ ...ALBUM, id: '1033834' }]);
+    if (path === '/serialization') {
+      /* 排期接口按 date+page：假服务器把请求的 date 标进 id，断言就能看出
+         源真的把星期传了过去。真实响应是 { total, list }（不是 content）。 */
+      const date = new URL(url).searchParams.get('date');
+      return reply({ total: 43, list: [ALBUM, { ...ALBUM, id: '1033834', category: { id: '5', title: '韓漫' } }] });
+    }
+    if (path === '/watch_list') {
+      if (headers.Authorization !== 'Bearer jwt-abc' || headers.Cookie !== 'AVS=avs-1') {
+        return { status: 401, headers: {}, body: JSON.stringify({ errorMsg: '请先登录' }) };
+      }
+      return reply({ total: 2, content: [ALBUM] });
+    }
     if (path === '/album') return reply({ ...ALBUM, series: [{ id: '1033833', name: '' }] });
     if (path === '/chapter') return reply({ series: [{ id: '1033833', name: '第 1 话' }, { id: '1033978', name: '第 2 话' }] });
     if (path === '/login') {
@@ -204,6 +216,32 @@ check('周榜条目带来源', weekAlbums[0].source, 'site');
 const weekCall = requests.find((r) => r.url.includes('/week/filter'));
 check('周榜一期请求带期号', /[?&]id=271(&|$)/.test(weekCall.url), true);
 
+check('站点清单声明了排期与云端阅读记录', [MANIFEST.caps.schedule, MANIFEST.caps.history], [true, true]);
+
+const schedule = await source.schedule(2, { index: 1 });
+check('排期条目', schedule.items.map((i) => i.id), ['1033833', '1033834']);
+check('排期条目带来源', schedule.items[0].source, 'site');
+check(
+  '排期条目封面是绝对地址',
+  schedule.items[0].image,
+  'https://img.test.invalid/media/albums/1033833.jpg',
+);
+const schedCall = requests.find((r) => r.url.includes('/serialization'));
+check(
+  '排期请求带 type=0、星期与页码',
+  /[?&]type=0(&|$)/.test(schedCall.url) &&
+    /[?&]date=2(&|$)/.test(schedCall.url) &&
+    /[?&]page=1(&|$)/.test(schedCall.url),
+  true,
+);
+await source.schedule(0, { index: 2 });
+const schedClamped = [...requests].reverse().find((r) => r.url.includes('/serialization'));
+check(
+  '排期星期越界时钳到 1..7',
+  /[?&]date=1(&|$)/.test(schedClamped.url) && /[?&]page=2(&|$)/.test(schedClamped.url),
+  true,
+);
+
 const random = await source.random();
 check('随便看看的条目', random.map((i) => i.id), ['1033834']);
 check('随便看看条目带来源', random[0].source, 'site');
@@ -245,6 +283,13 @@ check('线路表只拉一次', bootstrapCalls, 1);
 check('没登录时没有账号', await source.account(), null);
 check('没登录时收藏是空列表', (await source.favorites({ index: 1 })).items, []);
 check('没登录时没有收藏夹', await source.favoriteFolders(), []);
+const watchBefore = requests.filter((r) => r.url.includes('/watch_list')).length;
+check('没登录时没有云端阅读记录', (await source.history({ index: 1 })).items, []);
+check(
+  '没登录时问阅读记录不发请求',
+  requests.filter((r) => r.url.includes('/watch_list')).length === watchBefore,
+  true,
+);
 
 let loginError = '';
 try {
@@ -275,6 +320,16 @@ check('收藏列表', favourites.items.map((i) => i.id), ['1033833']);
 check('收藏条目带来源', favourites.items[0].source, 'site');
 const favCall = [...requests].reverse().find((r) => r.url.includes('/favorite'));
 check('收藏请求带登录态', favCall.headers.Authorization === 'Bearer jwt-abc' && favCall.headers.Cookie === 'AVS=avs-1', true);
+
+const historyPage = await source.history({ index: 1 });
+check('云端阅读记录', historyPage.items.map((i) => i.id), ['1033833']);
+check('云端阅读记录带来源', historyPage.items[0].source, 'site');
+const historyCall = [...requests].reverse().find((r) => r.url.includes('/watch_list'));
+check(
+  '阅读记录请求带登录态',
+  historyCall.headers.Authorization === 'Bearer jwt-abc' && historyCall.headers.Cookie === 'AVS=avs-1',
+  true,
+);
 
 const folders = await source.favoriteFolders();
 check('收藏夹列表（跳过空 id）', folders, [

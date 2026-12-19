@@ -367,8 +367,12 @@ function summary(item) {
     author: item.author,
     /* 列表直接给绝对地址：卡片就不用为每张封面各跑一次脚本。`cover()` 是
        同步契约，跨 VM 一次只问得到一张，一屏八十张就是八十次排队，封面会
-       一张一张慢慢浮出来。镜像按 id 分摊，同一章/同一屏不会挤在一个域名上。 */
-    image: text(item.image) || imageUrl(coverPath(item.id), Number(item.id) || 0),
+       一张一张慢慢浮出来。镜像按 id 分摊，同一章/同一屏不会挤在一个域名上。
+
+       列表给的 `image` 可能是空串（封面靠 coverPath 猜）也可能是相对路径
+       （排期等接口给 /media/albums/<id>_3x4.jpg?u=…），两种都在这里补成
+       绝对地址，不留相对路径让应用再进一次沙箱。 */
+    image: imageUrl(text(item.image) || coverPath(item.id), Number(item.id) || 0),
     category: item.category,
     category_sub: item.category_sub,
     update_at: item.update_at,
@@ -534,6 +538,25 @@ function pageOf(items, page) {
   async weeklyAlbums(issueId) {
     const payload = await get('week/filter', { id: text(issueId) });
     return listOf(payload).map(summary);
+  },
+
+  /**
+   * 排期：某一天更新的作品，`day` 1=周一 … 7=周日。
+   *
+   * `/serialization` 必须带 `type` 与 `date`（缺 type 时服务器回
+   * `{"error":"參數錯誤"}`），`type` 传 0 时哪个值都是同一批。`date=0`
+   * 不是「全部」而是另一批未排期的旧作，所以只认 1..7。每页 40 条，
+   * 响应带 `total`；条目里的 `image` 是相对路径，由 `summary()` 补全。
+   */
+  async schedule(day, req) {
+    const page = Math.max(1, Math.trunc((req && req.index) || 1));
+    const date = Math.max(1, Math.min(7, Math.trunc(Number(day)) || 1));
+    const payload = await get('serialization', { type: 0, date: date, page: page });
+    const rows = listOf(payload);
+    const result = pageOf(rows, page);
+    const total = payload && payload.total !== undefined ? Number(payload.total) : undefined;
+    if (total !== undefined && isFinite(total)) result.total = total;
+    return result;
   },
 
   /** 随便看看：一次三十部，每次都不一样，不分页。 */
@@ -709,6 +732,23 @@ function pageOf(items, page) {
       out.push(folder);
     }
     return out;
+  },
+
+  /**
+   * 账号的云端阅读记录（`/watch_list`）。
+   *
+   * 和收藏一样是登录态接口：没登录时返回空列表，不去打请求。服务器按
+   * 专辑记录（不是按章节），换设备登录能看到；应用只拿它补本机没有的。
+   */
+  async history(req) {
+    if (!readSession()) return { items: [], next: undefined };
+    const page = Math.max(1, Math.trunc((req && req.index) || 1));
+    const payload = await get('watch_list', { page: page });
+    const rows = listOf(payload);
+    const result = pageOf(rows, page);
+    const total = payload && payload.total !== undefined ? Number(payload.total) : undefined;
+    if (total !== undefined && isFinite(total)) result.total = total;
+    return result;
   },
 
   /**

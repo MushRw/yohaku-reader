@@ -45,11 +45,13 @@ const CAPS: SourceCaps = {
   popular: false,
   categories: false,
   weekly: false,
+  schedule: false,
   random: false,
   promote: false,
   hotTags: false,
   account: false,
   favoriteFolders: false,
+  history: false,
   lines: false,
 };
 
