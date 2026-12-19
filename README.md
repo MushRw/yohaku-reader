@@ -73,6 +73,15 @@ npm run pack:site     # → out/yohaku-site.ysrc，在「图源设置 → 导入
 哪个仓库、哪次 release，就等于它对谁可见。私有仓库的 release 资产里带着它，扩到公开之前要
 先把它从资产里删掉。
 
+## 公开镜像
+
+`MushRw/yohaku-reader` 是纯代码镜像。私有库每次 push `main`，`sync-public.yml` 先跑
+`scripts/checks/public-leak-check.mjs` 再推：拒绝私有路径（`.ysrc`、`site.ts`、生成物、构建产物、
+工作区笔记等）、意外的二进制与归档魔数、超大文件，并扫描目标树、全部历史 blob 和提交信息
+里是否出现真实主机、域名、盐或常见凭据形状。真实值由 `SITE_PROFILE_B64` 在内存里解出，
+既不写进仓库也不回显。`audit-public.yml` 另行复查公开库实际内容（额外分支/标签、历史偏离）。
+本地可跑 `npm run check:public`；有 `site.ts` 时连真实主机和盐一起扫，占位档案只跑结构检查。
+
 ## 脚本源的沙箱
 
 `.ysrc` 里的 JavaScript 跑在 QuickJS（wasm）里，看不到 `window`、`fetch`、`localStorage`。它能用的
