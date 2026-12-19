@@ -166,7 +166,14 @@ const loser = hostOf(loserUrl);
 for (let i = 0; i < 3; i += 1) race.noteImageHedge(loserUrl, 'lost');
 const afterRace = race.imageSources(path).map(hostOf);
 check('losing a race is not a failure', afterRace.includes(loser), true);
-check('losing races costs the lead', afterRace.indexOf(loser) > order.indexOf(loser), true);
+/* Compare against the other mirror, not the loser's old absolute index: with
+   only two mirrors in the stub profile there is no room to move down, only
+   to fall behind the winner. */
+check(
+  'losing races costs the lead',
+  afterRace.indexOf(loser) > afterRace.indexOf(hostOf(mirrors[0])),
+  true,
+);
 
 /* A win must never be worth less than a loss. Both hosts are otherwise
    untouched, so the only difference between them is which side of the race
