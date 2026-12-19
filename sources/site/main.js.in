@@ -517,6 +517,31 @@ function pageOf(items, page) {
     return result;
   },
 
+  /**
+   * 周榜的期数列表：`/week` 回 `{ categories: [{ id, title, time }], type }`。
+   *
+   * 每期自带二十部、不分页，`time` 是给人看的日期区间（「2026第270期…」）。
+   * `type` 服务端对每个值都回同样的内容，所以不传也不展示。
+   */
+  async weekly() {
+    const payload = await get('week', {});
+    const rows = payload && Array.isArray(payload.categories) ? payload.categories : [];
+    return rows.map(function (row) {
+      return { id: text(row.id), title: text(row.title), time: text(row.time) };
+    });
+  },
+
+  async weeklyAlbums(issueId) {
+    const payload = await get('week/filter', { id: text(issueId) });
+    return listOf(payload).map(summary);
+  },
+
+  /** 随便看看：一次三十部，每次都不一样，不分页。 */
+  async random() {
+    const payload = await get('random_recommend', {});
+    return listOf(payload).map(summary);
+  },
+
   async promote() {
     const payload = await get('promote', {});
     const sections = listOf(payload);
@@ -647,16 +672,43 @@ function pageOf(items, page) {
     clearSession();
   },
 
-  /** 收藏列表；没登录时是空的，不是错误。 */
+  /** 收藏列表；没登录时是空的，不是错误。`req.folder` 为空就是全部收藏。 */
   async favorites(req) {
     if (!readSession()) return { items: [], next: undefined };
     const page = Math.max(1, Math.trunc((req && req.index) || 1));
-    const payload = await get('favorite', { page: page, folder_id: '', o: 'mr' });
+    const folder = text(req && req.folder);
+    const payload = await get('favorite', { page: page, folder_id: folder, o: 'mr' });
     const rows = listOf(payload);
     const result = pageOf(rows, page);
     const total = payload && payload.total !== undefined ? Number(payload.total) : undefined;
     if (total !== undefined && isFinite(total)) result.total = total;
     return result;
+  },
+
+  /**
+   * 收藏夹列表。
+   *
+   * 站点没有单独的列表接口可用：`/favorite` 的响应里除了收藏条目还带着
+   * `folder_list`（官方客户端也是在取收藏列表时顺手更新它），条目字段是
+   * `{ FID, name }`。收藏夹只在登录后才有，没登录时是空表。
+   */
+  async favoriteFolders() {
+    if (!readSession()) return [];
+    const payload = await get('favorite', { page: 1, folder_id: '', o: 'mr' });
+    const rows = payload && Array.isArray(payload.folder_list) ? payload.folder_list : [];
+    const out = [];
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      if (!row) continue;
+      const id = text(row.FID !== undefined && row.FID !== null ? row.FID : row.id);
+      const name = text(row.name || row.folder_name);
+      if (!id || !name) continue;
+      const folder = { id: id, name: name };
+      const count = Number(row.count);
+      if (row.count !== undefined && isFinite(count)) folder.count = count;
+      out.push(folder);
+    }
+    return out;
   },
 
   /**

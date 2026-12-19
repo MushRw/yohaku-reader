@@ -77,6 +77,15 @@ export interface SourceCaps {
    * that does not set it simply has no account anywhere in the UI.
    */
   account: boolean;
+  /**
+   * The account's favourites are split into named folders.
+   *
+   * A source that keeps one flat list leaves this off; the favourites screen
+   * then draws the list straight away with no folder row. With it on,
+   * `favoriteFolders()` names the folders and `favorites({ folder })` narrows
+   * the list to one of them.
+   */
+  favoriteFolders: boolean;
 }
 
 /**
@@ -135,6 +144,13 @@ export interface SourceLineProbe {
 export interface PageRequest {
   index: number;
   cursor?: string;
+  /**
+   * Narrow the list to one folder/bucket when the source has them.
+   *
+   * Only `favorites()` reads it today: a source with `caps.favoriteFolders`
+   * accepts an id from `favoriteFolders()` here. Absent means "everything".
+   */
+  folder?: string;
 }
 
 /** One chunk of albums. `next` absent means "this is the end". */
@@ -143,6 +159,16 @@ export interface AlbumPage {
   /** Server-reported count, clamped server-side on large lists. Display only. */
   total?: number;
   next?: string;
+}
+
+/** One folder in an account's favourites. */
+export interface FavoriteFolder {
+  /** Opaque id the source accepts as `PageRequest.folder`. */
+  id: string;
+  /** What the source calls the folder; shown verbatim on its chip. */
+  name: string;
+  /** Server-reported count, when it reports one. */
+  count?: number;
 }
 
 /** Options for `search`, mirroring what the search screen can vary. */
@@ -279,6 +305,13 @@ export interface Source {
   signOut?(): Promise<void>;
   /** The signed-in reader's favourites, newest first. */
   favorites?(req: PageRequest): Promise<AlbumPage>;
+  /**
+   * The account's favourite folders, in the source's own order.
+   *
+   * Only meaningful with `caps.favoriteFolders`. The app draws "all" itself
+   * (an empty `folder`), so returning only the named folders is right.
+   */
+  favoriteFolders?(): Promise<FavoriteFolder[]>;
   /**
    * Add or remove one album, as the server decides.
    *

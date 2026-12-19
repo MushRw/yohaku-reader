@@ -110,6 +110,17 @@ const host = {
     if (path === '/latest') return reply({ content: [ALBUM] });
     if (path === '/search') return reply({ total: 41, content: [ALBUM] });
     if (path === '/categories/filter') return reply({ total: 7, content: [ALBUM] });
+    if (path === '/week') {
+      return reply({
+        categories: [
+          { id: '271', title: '', time: '2026第270期12.18 - 12.11' },
+          { id: '270', title: '', time: '2026第269期12.11 - 12.04' },
+        ],
+        type: [{ id: '1', name: '日榜' }],
+      });
+    }
+    if (path === '/week/filter') return reply([ALBUM, { ...ALBUM, id: '1033834' }]);
+    if (path === '/random_recommend') return reply([{ ...ALBUM, id: '1033834' }]);
     if (path === '/album') return reply({ ...ALBUM, series: [{ id: '1033833', name: '' }] });
     if (path === '/chapter') return reply({ series: [{ id: '1033833', name: '第 1 话' }, { id: '1033978', name: '第 2 话' }] });
     if (path === '/login') {
@@ -140,7 +151,15 @@ const host = {
       if (method === 'POST') {
         return reply({ type: 'del', msg: '已取消收藏' });
       }
-      return reply({ total: 3, content: [ALBUM] });
+      return reply({
+        total: 3,
+        content: [ALBUM],
+        folder_list: [
+          { FID: '12', name: '图集', count: 4 },
+          { FID: 7, name: '默认' },
+          { FID: '', name: '全部' },
+        ],
+      });
     }
     if (path === '/comic_read') {
       return reply({
@@ -173,6 +192,21 @@ check(
   latestRequest.headers.Tokenparam.endsWith(',' + PROFILE.clientVersion),
   true,
 );
+
+const week = await source.weekly();
+check('周榜期数列表', week, [
+  { id: '271', title: '', time: '2026第270期12.18 - 12.11' },
+  { id: '270', title: '', time: '2026第269期12.11 - 12.04' },
+]);
+const weekAlbums = await source.weeklyAlbums('271');
+check('周榜一期的条目', weekAlbums.map((i) => i.id), ['1033833', '1033834']);
+check('周榜条目带来源', weekAlbums[0].source, 'site');
+const weekCall = requests.find((r) => r.url.includes('/week/filter'));
+check('周榜一期请求带期号', /[?&]id=271(&|$)/.test(weekCall.url), true);
+
+const random = await source.random();
+check('随便看看的条目', random.map((i) => i.id), ['1033834']);
+check('随便看看条目带来源', random[0].source, 'site');
 
 const search = await source.search('days', { index: 1 });
 check('搜索总数透传', search.total, 41);
@@ -210,6 +244,7 @@ check('线路表只拉一次', bootstrapCalls, 1);
 
 check('没登录时没有账号', await source.account(), null);
 check('没登录时收藏是空列表', (await source.favorites({ index: 1 })).items, []);
+check('没登录时没有收藏夹', await source.favoriteFolders(), []);
 
 let loginError = '';
 try {
@@ -240,6 +275,16 @@ check('收藏列表', favourites.items.map((i) => i.id), ['1033833']);
 check('收藏条目带来源', favourites.items[0].source, 'site');
 const favCall = [...requests].reverse().find((r) => r.url.includes('/favorite'));
 check('收藏请求带登录态', favCall.headers.Authorization === 'Bearer jwt-abc' && favCall.headers.Cookie === 'AVS=avs-1', true);
+
+const folders = await source.favoriteFolders();
+check('收藏夹列表（跳过空 id）', folders, [
+  { id: '12', name: '图集', count: 4 },
+  { id: '7', name: '默认' },
+]);
+
+await source.favorites({ index: 1, folder: '12' });
+const folderCall = [...requests].reverse().find((r) => r.url.includes('/favorite'));
+check('按收藏夹取收藏带上 folder_id', /[?&]folder_id=12(&|$)/.test(folderCall.url), true);
 
 const toggled = await source.toggleFavorite('1033833');
 check('取消收藏从 msg 读出来', toggled.added, false);

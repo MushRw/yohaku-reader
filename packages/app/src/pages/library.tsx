@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ComicSummary } from '@yohaku/site';
+import type { FavoriteFolder } from '@yohaku/source';
 import { useApp } from '../lib/store';
 import { sourceInstalled } from '../lib/source';
 import { usePagedList } from '../lib/usePagedList';
@@ -583,26 +584,61 @@ const FILTER_ENOUGH = 12;
  * keeps the cursor out of the hook — it asks for "page N", which is what every
  * source with a publish date answers to anyway.
  */
-async function loadFavourites(page: number): Promise<ComicSummary[]> {
+async function loadFavourites(page: number, folder: string): Promise<ComicSummary[]> {
   const source = activeSource();
   if (!source.favorites) return [];
-  const result = await source.favorites({ index: page });
+  const result = await source.favorites(folder ? { index: page, folder } : { index: page });
   return result.items;
 }
 
 function Favorites({ sourceId }: { sourceId: string }) {
-  /* Keyed by source: switching sources must not show the previous one's list
-     for a frame, and a stale page cursor would be worse than a reload. The
-     list itself comes from the active source — it is that site's shelf. */
+  const source = activeSource();
+
+  /*
+   * The account's own folders, when the source has them. Fetched once per
+   * source: it is a short list that changes only when the user reorganises
+   * their shelf elsewhere, and a failure here must not take the favourites
+   * themselves down — the screen simply stays on "all".
+   */
+  const [folders, setFolders] = useState<FavoriteFolder[]>([]);
+  const [folder, setFolder] = useState('');
+  useEffect(() => {
+    setFolders([]);
+    setFolder('');
+    if (!source.caps.favoriteFolders || !source.favoriteFolders) return;
+    let dead = false;
+    source
+      .favoriteFolders()
+      .then((rows) => {
+        if (!dead) setFolders(rows);
+      })
+      .catch(() => {
+        if (!dead) setFolders([]);
+      });
+    return () => {
+      dead = true;
+    };
+  }, [sourceId]);
+
+  /* Keyed by source and folder: switching either must not show the previous
+     list for a frame, and a stale page cursor would be worse than a reload.
+     The list itself comes from the active source — it is that site's shelf. */
   const list = usePagedList<ComicSummary>(
-    (page) => loadFavourites(page),
-    `fav:${sourceId}`,
+    (page) => loadFavourites(page, folder),
+    `fav:${sourceId}:${folder}`,
   );
   /* The shelf used to render page one and stop: there was no sentinel at all,
      so a favourites list longer than one page had no way to grow. */
   const sentinel = useSentinel(list.loadMore, list.items.length > 0);
 
   const [filter, setFilter] = useState('');
+  /* A keyword typed for one folder would make the next folder open on
+     "没有匹配的收藏" before the user touched anything. */
+  const pickFolder = (next: string) => {
+    if (next === folder) return;
+    setFolder(next);
+    setFilter('');
+  };
   const needle = filter.trim().toLowerCase();
   const shown = useMemo(
     () =>
@@ -639,6 +675,31 @@ function Favorites({ sourceId }: { sourceId: string }) {
 
   return (
     <div className="load-fade">
+      {folders.length > 0 ? (
+        <div className="chips chips--scroll" role="tablist" aria-label="收藏夹">
+          <button
+            className={`chip${folder === '' ? ' chip--on' : ''}`}
+            role="tab"
+            aria-selected={folder === ''}
+            onClick={() => pickFolder('')}
+          >
+            全部
+          </button>
+          {folders.map((entry) => (
+            <button
+              key={entry.id}
+              className={`chip${folder === entry.id ? ' chip--on' : ''}`}
+              role="tab"
+              aria-selected={folder === entry.id}
+              onClick={() => pickFolder(entry.id)}
+            >
+              {entry.name}
+              {entry.count !== undefined ? ` ${entry.count}` : ''}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
       {list.items.length >= FILTER_MIN ? (
         <FilterField
           value={filter}

@@ -14,7 +14,10 @@
     "popular": true,
     "promote": true,
     "categories": true,
+    "weekly": true,
+    "random": true,
     "account": true,
+    "favoriteFolders": true,
     "lines": true
   }
 }

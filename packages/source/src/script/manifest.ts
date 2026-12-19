@@ -85,6 +85,7 @@ const CAP_KEYS: Array<keyof SourceCaps> = [
   'promote',
   'hotTags',
   'account',
+  'favoriteFolders',
   'lines',
 ];
 
@@ -100,6 +101,7 @@ export function noCaps(): SourceCaps {
     promote: false,
     hotTags: false,
     account: false,
+    favoriteFolders: false,
     lines: false,
   };
 }

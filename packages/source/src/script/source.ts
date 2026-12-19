@@ -28,6 +28,7 @@ import type {
 import type {
   AlbumPage,
   ChapterPages,
+  FavoriteFolder,
   PageRequest,
   PopularQuery,
   SearchQuery,
@@ -486,6 +487,39 @@ export class ScriptSource implements Source {
   favorites(req: PageRequest): Promise<AlbumPage> {
     if (!this.caps.account) this.unsupported('favorites');
     return this.invoke<unknown>('favorites', [req]).then((raw) => this.pageOf(raw, '收藏'));
+  }
+
+  /**
+   * Named favourite folders, when the source has them.
+   *
+   * A source that advertises `caps.favoriteFolders` but has not implemented
+   * the method answers with no folders rather than failing the favourites
+   * screen: the list itself still loads flat.
+   */
+  async favoriteFolders(): Promise<FavoriteFolder[]> {
+    if (!this.caps.favoriteFolders) return [];
+    if (!(await this.hasMethod('favoriteFolders'))) return [];
+    const raw = await this.invoke<unknown>('favoriteFolders', []);
+    if (!Array.isArray(raw)) return [];
+    const out: FavoriteFolder[] = [];
+    for (const entry of raw) {
+      if (!entry || typeof entry !== 'object') continue;
+      const record = entry as { id?: unknown; name?: unknown; count?: unknown };
+      const id =
+        typeof record.id === 'string'
+          ? record.id.trim()
+          : typeof record.id === 'number' && Number.isFinite(record.id)
+            ? String(record.id)
+            : '';
+      const name = typeof record.name === 'string' ? record.name.trim() : '';
+      /* An empty id is the "everything" bucket the app draws itself; a folder
+         without a name has nothing to put on a chip. */
+      if (!id || !name) continue;
+      const count =
+        typeof record.count === 'number' && Number.isFinite(record.count) ? record.count : undefined;
+      out.push({ id, name, ...(count !== undefined ? { count } : {}) });
+    }
+    return out;
   }
 
   async toggleFavorite(id: string): Promise<{ added: boolean | null; message: string }> {

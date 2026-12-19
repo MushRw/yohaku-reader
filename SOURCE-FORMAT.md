@@ -76,6 +76,7 @@ node scripts/pack-source.mjs examples/demo out/demo.ysrc
 | `promote` | 首页显示「推荐」位 |
 | `hotTags` | 搜索页显示热门词 |
 | `account` | 图源设置里出现「账号」：登录、退出、收藏 |
+| `favoriteFolders` | 收藏页顶部出现收藏夹切换（需同时声明 `account`） |
 
 没声明的能力，对应的入口不会出现；声明了却没实现，调用时会报「没有实现 xxx」。
 
@@ -124,12 +125,24 @@ chapters(albumId)   -> [{ id, name }]
 pages(chapterId)    -> { payload: { id, name, scramble_id, images: [{ page, image }] }, headers? }
 cover(item, slot)   -> [封面 URL]   ← 同步
 
+/* 发现页按 caps 取用 */
+categories()        -> [{ id, name, slug? }]
+weekly()            -> [{ id, title?, time? }]
+weeklyAlbums(id)    -> [{ id, name, … }]
+random()            -> [{ id, name, … }]
+promote()           -> [{ id, title, content: […] }]
+promoteList(id, p)  -> [{ id, name, … }]
+hotTags()           -> [string]
+
 /* 只有声明了 caps.account 才需要 */
 account()                      -> { name, detail? } | null
 signIn(username, password)     -> { name, detail? }
 signOut()                      -> undefined
-favorites(req)                 -> { items, total?, next? }
+favorites(req)                 -> { items, total?, next? }   // req.folder 可按收藏夹过滤
 toggleFavorite(id)             -> { added, message }
+
+/* 只有声明了 caps.favoriteFolders 才需要 */
+favoriteFolders()              -> [{ id, name, count? }]
 ```
 
 `signIn` 抛出的错误会被原样显示给用户，所以抛服务器自己的话（「无效的用户名和

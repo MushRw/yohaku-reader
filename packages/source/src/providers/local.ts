@@ -49,6 +49,7 @@ const CAPS: SourceCaps = {
   promote: false,
   hotTags: false,
   account: false,
+  favoriteFolders: false,
   lines: false,
 };
 

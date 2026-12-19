@@ -237,6 +237,78 @@ writeFileSync(
   ]),
 );
 
+/* 发现页与收藏夹：周榜、随便看看、收藏夹分类都是图源声明+实现后应用才出现的
+   入口。站点源实现了它们，这里用一个最小的脚本源证明三件事都真的通。 */
+const FEATURE_JS = `
+({
+  async latest() {
+    return { items: [{ id: 'f1', name: '分夹之书', total_photos: 2 }], next: undefined };
+  },
+  async account() {
+    return { name: '读者', detail: 'UID 7' };
+  },
+  async favoriteFolders() {
+    return [
+      { id: '12', name: '图集', count: 1 },
+      { id: '7', name: '默认' },
+    ];
+  },
+  async favorites(req) {
+    const folder = (req && req.folder) || '';
+    const items =
+      folder === '12'
+        ? [{ id: 'f2', name: '图集里的书', total_photos: 1 }]
+        : folder === '7'
+          ? [{ id: 'f3', name: '默认里的书', total_photos: 1 }]
+          : [
+              { id: 'f1', name: '分夹之书', total_photos: 2 },
+              { id: 'f2', name: '图集里的书', total_photos: 1 },
+            ];
+    return { items: items, next: undefined };
+  },
+  async toggleFavorite() {
+    return { added: true, message: '' };
+  },
+  async weekly() {
+    return [
+      { id: '101', title: '', time: '2026第101期12.18 - 12.11' },
+      { id: '100', title: '', time: '2026第100期12.11 - 12.04' },
+    ];
+  },
+  async weeklyAlbums(issueId) {
+    return [{ id: 'w' + issueId, name: '周榜 ' + issueId, total_photos: 1 }];
+  },
+  async random() {
+    return [{ id: 'r1', name: '随机抽到的书', total_photos: 1 }];
+  },
+  async album(id) {
+    return { id: id, name: '书 ' + id, author: '某', total_photos: 1 };
+  },
+  async chapters(id) {
+    return [{ id: id + '-c1', name: '第一话' }];
+  },
+  cover(item) {
+    return ['${BASE}/cover/' + item.id + '.png'];
+  },
+});
+`;
+const FEATURE_PATH = join(OUT, 'feature.ysrc');
+writeFileSync(
+  FEATURE_PATH,
+  makeZip([
+    {
+      name: 'manifest.json',
+      data: JSON.stringify({
+        ...MANIFEST,
+        id: 'feature',
+        name: '特性源',
+        caps: { latest: true, weekly: true, random: true, account: true, favoriteFolders: true },
+      }),
+    },
+    { name: 'main.js', data: FEATURE_JS },
+  ]),
+);
+
 /* ---------------------------------------------------------------- data */
 
 const ALBUM = {
@@ -622,6 +694,109 @@ const tagChips = await until(`document.querySelectorAll('.chips .chip').length =
 const tagText = await ev(`[...document.querySelectorAll('.chips .chip')].map((n) => n.textContent).join('|')`);
 check('声明了 hotTags 的源显示标签', tagChips && tagText === '甲|乙', `chips=${tagText}`);
 await shot('07-search-with-tags');
+
+/* --- 发现页：周榜与随便看看 ------------------------------------- */
+check('导入「特性源」', (await importPackage(FEATURE_PATH, '特性源')) === 'ok', '');
+await switchTo('feature', '特性源');
+await ev(`location.hash = '#/discover'`);
+const weekReady = await until(
+  `document.body.textContent.includes('最新') && document.body.textContent.includes('周榜 101')`,
+  15000,
+);
+const weekBody = await ev(`(document.body.textContent || '').replace(/\\s+/g, ' ').slice(0, 100)`);
+check('声明 weekly 的源画出周榜当期条目', weekReady, `text=${weekBody}`);
+await ev(`
+  (() => {
+    const btn = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '第100期');
+    if (btn) btn.click();
+    return !!btn;
+  })()
+`);
+const weekSwitched = await until(
+  `document.body.textContent.includes('周榜 100') && !document.body.textContent.includes('周榜 101')`,
+  15000,
+);
+check('切一期就换成那一期的条目', weekSwitched, '');
+await shot('08a-weekly');
+
+const shuffleBtn = await ev(
+  `[...document.querySelectorAll('button')].some((b) => b.textContent.includes('随便看看'))`,
+);
+check('声明 random 的源有「随便看看」', shuffleBtn, '');
+await ev(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes('随便看看')).click()`);
+const shuffled = await until(
+  `location.hash.includes('/detail/r1') && document.body.textContent.includes('书 r1')`,
+  15000,
+);
+check('随便看看抽到一部并进详情', shuffled, `hash=${await ev(`location.hash`)}`);
+await shot('08b-shuffle');
+
+/* --- 收藏页：按收藏夹切换 --------------------------------------- */
+await ev(`location.hash = '#/library/favorite'`);
+const favChips = await ev(`
+  (async () => {
+    const end = Date.now() + 20000;
+    while (Date.now() < end) {
+      const chips = [...document.querySelectorAll('.chips .chip')].map((n) => n.textContent.trim());
+      const cards = document.querySelectorAll('.grid .card').length;
+      if (chips.length >= 3 && cards >= 2) return chips.join('|');
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    const chips = [...document.querySelectorAll('.chips .chip')].map((n) => n.textContent.trim());
+    const body = (document.body.textContent || '').replace(/\\s+/g, ' ').slice(0, 80);
+    return 'timeout:' + chips.join('|') + ' cards=' + document.querySelectorAll('.grid .card').length + ' body=' + body;
+  })()
+`);
+check('收藏页列出收藏夹（全部在前）', favChips === '全部|图集 1|默认', `chips=${favChips}`);
+
+await ev(`
+  (() => {
+    const chip = [...document.querySelectorAll('.chips .chip')].find((n) => n.textContent.trim() === '图集 1');
+    if (chip) chip.click();
+    return !!chip;
+  })()
+`);
+const inFolder = await until(
+  `[...document.querySelectorAll('.card__title')].map((n) => n.textContent).join('|') === '图集里的书'`,
+  10000,
+);
+check(
+  '点收藏夹只显示夹里的书',
+  inFolder,
+  `titles=${await ev(`[...document.querySelectorAll('.card__title')].map((n) => n.textContent).join('|')`)}`,
+);
+
+await ev(`
+  (() => {
+    const chip = [...document.querySelectorAll('.chips .chip')].find((n) => n.textContent.trim() === '默认');
+    if (chip) chip.click();
+    return !!chip;
+  })()
+`);
+const inDefault = await until(
+  `[...document.querySelectorAll('.card__title')].map((n) => n.textContent).join('|') === '默认里的书'`,
+  10000,
+);
+check(
+  '切到另一个收藏夹',
+  inDefault,
+  `titles=${await ev(`[...document.querySelectorAll('.card__title')].map((n) => n.textContent).join('|')`)}`,
+);
+
+await ev(`
+  (() => {
+    const chip = [...document.querySelectorAll('.chips .chip')].find((n) => n.textContent.trim() === '全部');
+    if (chip) chip.click();
+    return !!chip;
+  })()
+`);
+const inAll = await until(`document.querySelectorAll('.grid .card').length >= 2`, 10000);
+check(
+  '切回全部',
+  inAll,
+  `cards=${await ev(`document.querySelectorAll('.grid .card').length`)}`,
+);
+await shot('08c-favorites-folders');
 
 /* --- 结果 -------------------------------------------------------- */
 await sleep(500);
