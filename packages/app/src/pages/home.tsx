@@ -4,6 +4,7 @@ import { LOCAL_SOURCE_ID, type LocalSource } from '@yohaku/source';
 import { useApp } from '../lib/store';
 import { activeSource, useSourcesVersion } from '../lib/active';
 import { navigate, srcParam } from '../lib/router';
+import { supportsLocalLibrary } from '../lib/local-library';
 import { useAsync } from '../lib/useAsync';
 import { usePagedList } from '../lib/usePagedList';
 import { useSentinel } from '../lib/useSentinel';
@@ -306,15 +307,23 @@ function LatestFeed() {
 
   /* The local shelf is the default source, and its only empty state is "no
      folder picked yet". That is not a failure — it is the next step, so it
-     gets a button instead of a retry loop. */
+     gets a button instead of a retry loop. Where the shell cannot pick a folder
+     (browser, iOS) the same slot has to point at the real way to add a source. */
   if (owner.id === LOCAL_SOURCE_ID && (owner as LocalSource).configured === false) {
+    const local = supportsLocalLibrary();
     return (
       <StateView
         icon="library"
-        title="选择漫画文件夹"
-        detail="书架从本机的一个文件夹读取：每个子文件夹是一本漫画。图片直接从磁盘读，不经过网络。"
-        actionLabel="选择文件夹"
-        onAction={() => navigate({ name: 'sourceSettings', id: LOCAL_SOURCE_ID })}
+        title={local ? '选择漫画文件夹' : '还没有添加图源'}
+        detail={
+          local
+            ? '书架从本机的一个文件夹读取：每个子文件夹是一本漫画。图片直接从磁盘读，不经过网络。'
+            : '这个平台用不了本地文件夹；可以到设置里导入 .ysrc 脚本图源或添加 OPDS 书库。'
+        }
+        actionLabel={local ? '选择文件夹' : '打开设置'}
+        onAction={() =>
+          local ? navigate({ name: 'sourceSettings', id: LOCAL_SOURCE_ID }) : navigate({ name: 'settings' })
+        }
       />
     );
   }

@@ -20,8 +20,7 @@ import { Icon, StateView } from '../components/ui';
 import { useApp } from '../lib/store';
 import { goBack, navigate } from '../lib/router';
 import { localSource } from '../lib/sources';
-import { pickFolder, readLocalRoot, writeLocalRoot } from '../lib/local-library';
-import { isDesktopShell } from '../lib/native-bridge';
+import { localRootLabel, pickFolder, readLocalRoot, supportsLocalLibrary, writeLocalRoot } from '../lib/local-library';
 import { displayName, hasAccount, lastUsername, signIn, signOut } from '../lib/account';
 
 export function SourceSettingsPage({ id }: { id: string }) {
@@ -468,7 +467,7 @@ function LocalFolderSettings() {
     try {
       const picked = await pickFolder();
       if (!picked) {
-        toast(isDesktopShell ? '没有选中文件夹' : '选择文件夹只在桌面版可用');
+        toast(supportsLocalLibrary() ? '没有选中文件夹' : '选择文件夹只在桌面版和安卓版可用');
         return;
       }
       writeLocalRoot(picked);
@@ -493,15 +492,15 @@ function LocalFolderSettings() {
     toast('已取消文件夹');
   };
 
-  if (!isDesktopShell) {
+  if (!supportsLocalLibrary()) {
     return (
       <div className="section">
         <div className="rows">
           <div className="row row--static">
             <Icon name="info" size={19} />
             <span className="row__label">
-              本地漫画只在桌面版可用
-              <div className="row__sub">安卓版请添加 OPDS 书库或导入脚本图源</div>
+              本地漫画只在桌面版和安卓版可用
+              <div className="row__sub">这里请添加 OPDS 书库或导入脚本图源</div>
             </span>
           </div>
         </div>
@@ -521,7 +520,7 @@ function LocalFolderSettings() {
             <span className="row__label">
               {root ? '更换文件夹' : '选择文件夹'}
               <div className="row__sub" style={{ wordBreak: 'break-all' }}>
-                {root ?? '还没有选择；书架的每一本来自这个文件夹的一个子文件夹'}
+                {root ? localRootLabel(root) : '还没有选择；书架的每一本来自这个文件夹的一个子文件夹'}
               </div>
             </span>
             <span className="row__action">{busy === 'picking' ? '选择中…' : '浏览'}</span>
