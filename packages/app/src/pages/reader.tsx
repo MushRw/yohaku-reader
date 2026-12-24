@@ -2681,6 +2681,9 @@ const PageView = memo(function PageView({
               key={requestUrl}
               src={allowFetch ? requestUrl || undefined : undefined}
               alt=""
+              /* A hosted web build must not hand the reader's origin to the
+                 image CDN as a Referer; native shells never sent one. */
+              referrerPolicy="no-referrer"
               decoding="async"
               /* No `loading="lazy"` here on purpose. The engine applies its own
                  distance threshold (1250 px on a fast link), which is silently
@@ -2761,6 +2764,7 @@ const PageView = memo(function PageView({
               key={`hedge:${hedge.src}`}
               src={hedge.src}
               alt=""
+              referrerPolicy="no-referrer"
               aria-hidden="true"
               data-hedge="1"
               decoding="async"

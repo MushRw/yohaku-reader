@@ -1070,6 +1070,11 @@ export interface PrefetchWindowOptions {
 
 export function prefetchWindow(albumId: string, options: PrefetchWindowOptions): void {
   if (!albumId) return;
+  /* A browser has no native HTTP bridge, and the image CDNs send no CORS
+     headers, so `fetchBytes` cannot read pages there. Running the background
+     copy anyway would fail every page and report healthy mirrors as broken;
+     the online reader's `<img>` tags do not need CORS, so it still reads. */
+  if (!nativeHttp()) return;
   const source = sourceOf(options.source);
   const key = refKey(source, albumId);
   const from = Math.max(0, Math.floor(options.from));

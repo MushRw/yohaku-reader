@@ -67,3 +67,7 @@ sources/site/manifest.json
 # the runner. Neither should ever be tracked — the archive is what leaks if it
 # is, and it is the one file the repository promises not to contain.
 yohaku-site.ysrc
+
+# Wrangler local state and local dev secrets for the optional Cloudflare build
+cloudflare/.wrangler/
+**/.dev.vars

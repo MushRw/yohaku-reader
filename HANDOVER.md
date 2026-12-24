@@ -41,6 +41,7 @@ packages/
   desktop-tauri/  Tauri 2 壳：loopback HTTP 桥、本地文件夹/压缩包扫描、窗口
 sources/site/     站点图源模板 main.js.in + manifest.json.in（只有占位符，主机与盐在本机 site.ts）
 examples/demo/    可以导入的最小脚本源
+cloudflare/       可选的 CF Workers 部署：同源 `/api/*` 账号 + D1/R2 按用户存 `.ysrc`，静态资源伺服 app/dist
 scripts/          打包、注入、版本同步、端到端检查
 .github/workflows/ android / linux / windows-tauri（+ site-source / sync-public / audit-public）
 ```
@@ -342,6 +343,9 @@ node scripts/checks/run.mjs --files=follows,download
    Archive/上传；签名与分发仍需证书配置。
 4. **真机回归缺失**：安卓返回键、本地源 SAF（选目录/授权/扫描/供图）、后台恢复、Tauri 桥的日志路径，
    都只在无头 Edge 或模拟器旧包上验证过。上手后建议在真机上走一遍“导入源 → 阅读 → 下载 → 断网”。
+5. **Cloudflare Web 部署**：`cloudflare/` 提供 Worker + D1 + R2 的多用户托管（账号 + 个人 `.ysrc` 存储），
+   图片由浏览器直连图床；纯浏览器没有离线下载/后台预读（图床无 CORS），站点源自身账号的 `Cookie: AVS`
+   链路在浏览器里也可能不可用。详见 `cloudflare/README.md`。
 5. **本地源压缩包**：桌面版（Rust）已读根目录的 `.cbz`/`.zip`（`chapters_of_archive`，
    虚拟路径 `archive\u{1f}entry`）；Android 侧 `LocalLibraryPlugin` 还没有压缩包支持。
 

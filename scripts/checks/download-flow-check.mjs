@@ -135,10 +135,15 @@ const server = createServer(async (req, res) => {
   }
   const rel = url === '/' ? 'index.html' : url.replace(/^\//, '');
   try {
+    const body = await readFile(join(DIST, rel));
     res.writeHead(200, { 'content-type': TYPES[extname(rel)] ?? 'application/octet-stream' });
-    res.end(await readFile(join(DIST, rel)));
+    res.end(body);
   } catch {
-    res.writeHead(404).end();
+    /* Headers are written only after the file is in hand: probing a missing
+       path (the app asks `/api/health` to detect a cloud backend) used to send
+       200 first and then throw on writeHead(404). */
+    if (!res.headersSent) res.writeHead(404);
+    res.end();
   }
 });
 await new Promise((r) => server.listen(PORT, '127.0.0.1', r));

@@ -58,6 +58,8 @@ const PATHS: Record<string, string> = {
   info: 'M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18ZM12 11v5M12 8.2h.01',
   maximize: 'M5.5 5.5h13v13h-13z',
   restore: 'M8.5 8.5h10v10h-10zM5.5 15.5v-10h10',
+  cloud: 'M7 18h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6 8.5 4.75 4.75 0 0 0 7 18Z',
+  upload: 'M12 21V11m0 0 3.5 3.5M12 11 8.5 14.5M4 15v3a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-3',
 };
 
 export function Icon({
@@ -384,6 +386,7 @@ export function LazyImage({
       key={`${first}-${index}`}
       src={current}
       alt={alt ?? ''}
+      referrerPolicy="no-referrer"
       className={className}
       loading={eager ? 'eager' : 'lazy'}
       decoding="async"

@@ -31,7 +31,7 @@ import { createScriptHost } from './script-host';
 import {
   listPackages,
   removePackage,
-  installFile,
+  installBytes,
   type InstallOutcome,
   type StoredPackage,
 } from './script-files';
@@ -207,7 +207,15 @@ export async function bootScriptSources(): Promise<void> {
 
 /** Import a `.ysrc` the user picked. Throws `ManifestError` on a bad file. */
 export async function installScriptSource(file: File): Promise<InstallOutcome> {
-  const outcome = await installFile(file, { appVersion: await readAppVersion() });
+  return installScriptBytes(await file.arrayBuffer());
+}
+
+/**
+ * Install `.ysrc` bytes that did not come from a file picker (cloud restore).
+ * Same validation, registration and disposal path as a picked file.
+ */
+export async function installScriptBytes(buffer: ArrayBuffer): Promise<InstallOutcome> {
+  const outcome = await installBytes(buffer, { appVersion: await readAppVersion() });
   const existing = getSource(outcome.record.id);
   /* Upgrading replaces the registered instance; its wasm runtime is still
      alive until disposed, and a leaked sandbox holds a worker-sized chunk of

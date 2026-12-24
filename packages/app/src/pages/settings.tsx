@@ -3,6 +3,7 @@ import { useApp } from '../lib/store';
 import { readAppVersion, readStorageEstimate } from '../lib/appVersion';
 import { ConfirmDialog, Icon, Stepper } from '../components/ui';
 import { SourceSection } from '../components/SourceSection';
+import { CloudSection } from '../components/CloudSection';
 import { clearRecent } from '../lib/recent';
 import {
   CACHE_LIMIT_OPTIONS,
@@ -68,6 +69,8 @@ export function SettingsPage() {
       </div>
 
       <SourceSection />
+
+      <CloudSection />
 
 
       <div className="section">
