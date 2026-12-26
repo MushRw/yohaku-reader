@@ -35,6 +35,10 @@ npx wrangler deploy -c wrangler.jsonc
 `wrangler.jsonc` 里的 `assets.directory` 指向 `../packages/app/dist`，`run_worker_first` 只拦
 `/api/*`，其余路径作为静态文件返回；应用用 hash 路由，不需要服务端 rewrite。
 
+入口用自己 zone 下的自定义域名：`routes` 里写 `{ "pattern": "yohaku.<你的域名>", "custom_domain": true }`，
+部署时 Cloudflare 会自动建 DNS 记录并签发证书；`workers_dev` 显式为 `false`（国内访问
+`*.workers.dev` 被污染）。换域名只改这一条再 `wrangler deploy`。
+
 之后每次更新：重新 `npm run build`，再 `npx wrangler deploy -c wrangler.jsonc`。
 
 ## 本地跑
