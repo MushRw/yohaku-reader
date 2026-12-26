@@ -495,7 +495,12 @@ async function runSync(force: boolean): Promise<number> {
    * another row's timestamp. `checkedAt` only moves when an album actually
    * answered, so a failed row is simply due again next time.
    */
-  const due = force ? list : list.filter((entry) => now - (entry.checkedAt || 0) >= SYNC_EVERY);
+  /* A row with no album name is always due: older builds stored the chapter
+     title in `reading` and left `name` empty, and the next album fetch is the
+     only way to fill the shelf with the series title. */
+  const due = force
+    ? list
+    : list.filter((entry) => !entry.name || now - (entry.checkedAt || 0) >= SYNC_EVERY);
   if (due.length === 0) return followCount();
 
   /* One dead line is enough: the rest would queue behind the same timeout and

@@ -331,6 +331,9 @@ await ev(`location.hash = '#/library/follow'`);
 check('追更列表出现这一行', await until(`document.querySelectorAll('.followrow').length > 0`, 15000));
 const seeded = await until(`(document.querySelector('.followrow .row__sub')?.textContent ?? '').includes('共 ${chapterCount} 章')`, 25000);
 check(`详情已写入 ${chapterCount} 章`, seeded, await rowText());
+check('列表标题是整部作品名，不是章节名',
+  (await ev(`document.querySelector('.followrow .recent__name')?.textContent?.trim() ?? ''`)) === '追更测试书',
+  await ev(`document.querySelector('.followrow .recent__name')?.textContent ?? ''`));
 check('新追的连载不报新章', (await ev(`document.querySelectorAll('.follow__badge').length`)) === 0);
 await shot('02-follow-baseline');
 
@@ -338,11 +341,18 @@ await shot('02-follow-baseline');
      total=0 的第一次检查只学大小，不能把已有的 17 章报成新章。 */
 await ev(`(() => {
   const list = JSON.parse(localStorage.getItem('yohaku.follows') || '[]');
-  for (const e of list) { e.total = 0; e.lastChapter = ''; e.checkedAt = 0; }
+  for (const e of list) {
+    e.total = 0; e.lastChapter = ''; e.checkedAt = 0;
+    /* 旧版留下的行：name 空着、reading 是章节名，标题不能拿它顶替。 */
+    e.name = ''; e.reading = '第七章 不该显示';
+  }
   localStorage.setItem('yohaku.follows', JSON.stringify(list));
 })()`);
 await ev(`location.reload()`);
 await sleep(800);
+check('旧行标题回填作品名',
+  await until(`document.querySelector('.followrow .recent__name')?.textContent?.trim() === '追更测试书'`, 30000),
+  await ev(`document.querySelector('.followrow .recent__name')?.textContent ?? ''`));
 const baseline = await until(`(document.querySelector('.followrow .row__sub')?.textContent ?? '').includes('共 ${chapterCount} 章')`, 30000);
 check('首次检查只建立基准，不报新章',
   baseline && (await ev(`document.querySelectorAll('.follow__badge').length`)) === 0,

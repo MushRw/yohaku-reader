@@ -542,7 +542,12 @@ function FollowShelf() {
                 <FollowThumb albumId={entry.id} source={entry.source} />
               </span>
               <span className="row__label">
-                <span className="recent__name">{entry.name || entry.reading || '未命名连载'}</span>
+                {/* Never fall back to `reading`: that field holds the last
+                    chapter title on rows written by older builds, and showing
+                    a chapter name as the shelf title makes a follow look like
+                    a single chapter. The album name is backfilled by the next
+                    check when a row still has none. */}
+                <span className="recent__name">{entry.name || '未命名连载'}</span>
                 <div className="row__sub">
                   {entry.added > 0
                     ? `新增 ${entry.added} 章${chapterLabel(entry) ? ` · ${chapterLabel(entry)}` : ''}`
@@ -575,7 +580,7 @@ function FollowShelf() {
 
       <ActionSheet
         open={menu !== null}
-        title={menu?.name || menu?.reading || '追更'}
+        title={menu?.name || '追更'}
         onClose={() => setMenu(null)}
         actions={
           menu
