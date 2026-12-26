@@ -23,7 +23,7 @@
  * Nothing here is specific to a site. The protocol lives in the script.
  */
 
-import { aesEcbDecrypt, md5 } from '@yohaku/site';
+import { aesEcbDecrypt, md5 } from '../crypto.js';
 import type {
   QuickJSContext,
   QuickJSHandle,

@@ -1,7 +1,0 @@
-# The site templates are rendered into an archive that is published as-is, so
-# their bytes are the product. With `core.autocrlf` on (the default for a
-# Windows checkout) and off on the runner, the same commit produced a CRLF
-# manifest here and an LF one there — different digest, so the released file
-# could never be compared against a local build. Pin the line endings for the
-# templates themselves rather than for the tree.
-sources/site/*.in text eol=lf

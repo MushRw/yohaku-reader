@@ -12,7 +12,6 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "paths": {
-      "@yohaku/site": ["../site-api/src/index.ts"],
       "@yohaku/source": ["../source/src/index.ts"]
     }
   },

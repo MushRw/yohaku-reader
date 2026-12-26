@@ -1,6 +1,6 @@
 # Yohaku 交接文档
 
-> 更新：2026-12-12，`main @ fa9348f`，CI 三平台绿。写给接手的开发者，或者下一个 agent。
+> 更新：2026-12-26，JM 图源已拆到独立仓库 `MushRw/yohaku-jm`。写给接手的开发者，或者下一个 agent。
 >
 > 用户视角看 [README.md](README.md)；写图源看 [SOURCE-FORMAT.md](SOURCE-FORMAT.md)。
 > 本文是**仓库内部**的地图：为什么这样分层、哪些地方改错会静默坏、现在缺什么。
@@ -9,8 +9,9 @@
 
 ## 0. 一分钟版本
 
-Yohaku（余白）是一个自带离线能力的漫画阅读器。它**不绑定站点**：安装包里没有站点身份，
+Yohaku（余白）是一个自带离线能力的漫画阅读器。它**不绑定站点**：安装包里没有站点代码，
 站点只是用户可以导入的一份 `.ysrc`（或者一个 OPDS 地址，或者桌面上的一个文件夹）。
+JM 图源（协议、签名、模板、打包与发布）在独立仓库 `MushRw/yohaku-jm`，阅读器只认 `.ysrc` 契约。
 
 现在能做的事：
 
@@ -22,10 +23,9 @@ Yohaku（余白）是一个自带离线能力的漫画阅读器。它**不绑定
 
 三条贯穿全仓库的约束：
 
-1. **仓库里不能有站点身份**（主机、盐、客户端版本）。它们全在本地 `site.ts`，由
-   `scripts/build-site-source.mjs` 渲染进 `sources/site/main.js` 与 `manifest.json`——这两个产物
-   gitignored，CI 从 `SITE_PROFILE_B64` 注入档案后再渲染。提交的只有 `.in` 模板，
-   里面只有占位符，没有例外。
+1. **阅读器仓库里不能有站点身份**（主机、盐、客户端版本）。它们连同站点源码全部在
+   `MushRw/yohaku-jm`，那边自己用 `site.ts` + `SITE_PROFILE_B64` 渲染模板。本仓库只保留
+   `.ysrc` 的运行沙箱与公开契约 `SOURCE-FORMAT.md`，新增代码不得引入任何站点主机或盐。
 2. **id 只在源内唯一**。存储键、路由、封面、离线库、追更都必须带源，漏一处就是静默串号。
 3. **能力由 `caps` 声明**，UI 只能看 `caps` 决定入口，不能靠“调用一下试试”。
 
@@ -35,23 +35,22 @@ Yohaku（余白）是一个自带离线能力的漫画阅读器。它**不绑定
 
 ```
 packages/
-  site-api/       @yohaku/site    站点协议的纯逻辑：签名、加密、分页、类型、追更计数
-  source/         @yohaku/source  图源契约 + 三个 provider + zip 读取 + 脚本宿主协议
+  source/         @yohaku/source  图源契约、模型类型 + 三个 provider + zip 读取 + 脚本宿主协议
   app/            @yohaku/app     React SPA（Vite），存储/离线/路由/UI 全在这里
   desktop-tauri/  Tauri 2 壳：loopback HTTP 桥、本地文件夹/压缩包扫描、窗口
-sources/site/     站点图源模板 main.js.in + manifest.json.in（只有占位符，主机与盐在本机 site.ts）
 examples/demo/    可以导入的最小脚本源
 cloudflare/       可选的 CF Workers 部署：同源 `/api/*` 账号 + D1 按用户存 `.ysrc`（元数据 + 字节），静态资源伺服 app/dist
-scripts/          打包、注入、版本同步、端到端检查
-.github/workflows/ android / linux / windows-tauri（+ site-source / sync-public / audit-public）
+scripts/          打包、版本同步、端到端检查
+.github/workflows/ android / ios / linux / windows-tauri（+ sync-public / audit-public / test）
 ```
 
 每个包的职责边界：
 
-- **`@yohaku/site` 不认识 Source**。它只知道“站点 API 长什么样”。脚本源也复用它
-  （签名、`seriesSnapshot` 等），所以它不能引用 app。
-- **`@yohaku/source` 不认识 React**。它定义 `Source`、三个 provider、`.ysrc` 的读包与校验。
+- **`@yohaku/source` 是唯一共享包，且不认识 React**。它定义 `Source` 契约、通用模型
+  （`model.ts`：`ComicSummary`/`AlbumDetail`/`ReadPayload` 等）、三个 provider、`.ysrc` 读包与校验、
+  以及通用工具（`scramble.ts`/`search.ts`/`series.ts`/`author.ts`/`crypto.ts`）。
 - **`app` 不认识具体站点**。它只通过 `activeSource()` 拿一个 `Source`，然后问列表/详情/章节/页。
+- **JM 站点协议不在本仓库**：`MushRw/yohaku-jm` 自带 `@yohaku/site`、模板、打包与发布。
 
 ---
 
@@ -105,30 +104,12 @@ scripts/          打包、注入、版本同步、端到端检查
 - `main.js` 最后一行必须是**对象表达式**，不是 `module.exports`。
 - 未知 manifest 字段会被拒绝（拼写错误应该报错，而不是“装上了但永远请求不到”）。
 
-### 3.3 站点源为什么是文件
+### 3.3 站点源在独立仓库
 
-站点需要签名 + 响应用盐解密。盐不能进仓库，于是：
-
-```
-sources/site/main.js.in         提交的模板：协议、占位符，无秘密
-sources/site/manifest.json.in   提交的模板：capability、占位符 __HOSTS__
-        │  scripts/build-site-source.mjs（读本机 site.ts）
-        ▼
-sources/site/main.js            gitignored，带真实主机/盐/客户端版本
-sources/site/manifest.json      gitignored，带真实主机白名单
-        │  scripts/pack-source.mjs
-        ▼
-out/yohaku-site.ysrc            用户在图源设置里导入
-```
-
-- `packages/site-api/src/site.ts` 由 `npm install` 从 `site.example.ts` 复制而来，**永不提交**。
-- `npm run site:check` 在占位档案上非零退出。
-- `packages/site-api/scripts/check-bundle.mjs` 是**反向断言**：站点主机/盐出现在 web bundle、
-  或出现在两个 `.in` 模板里，都是失败（从 `site.ts` 里现取 26 个标识符，日志只报数量）。
-  CI 每个平台都跑。
-- 档案新增字段时，`SITE_PROFILE_B64` 也要重做：它是整份 `site.ts` 的 base64，不跟着代码走。
-  `build-site-source.mjs` 会点名缺哪个字段，而不是让 `JSON.stringify` 在 CI 里炸。
-- 热搜接口是匿名的：`request('hot_tags', { anonymous: true })`。带过期会话会被 401。
+站点图源（协议、签名、`main.js.in`/`manifest.json.in` 模板、`site.ts` 档案、打包脚本、
+`site-source.yml` 发布工作流与脚本源测试）全部在 `MushRw/yohaku-jm`。它产出 `yohaku-site.ysrc`，
+阅读器这边只负责导入并把它放进 QuickJS 沙箱跑。改 `.ysrc` 契约时两个仓库要同步：
+契约文档是 [SOURCE-FORMAT.md](SOURCE-FORMAT.md)，本仓库的 `packages/source` 是沙箱实现。
 
 ---
 
@@ -203,8 +184,8 @@ out/yohaku-site.ysrc            用户在图源设置里导入
 | 东西 | 值 |
 |---|---|
 | 产品名 | Yohaku（余白） |
-| npm scope | `@yohaku/site`、`@yohaku/source`、`@yohaku/app` |
-| 包目录 | `packages/site-api`（包名是 site，目录不是） |
+| npm scope | `@yohaku/source`、`@yohaku/app`（`@yohaku/site` 在 `yohaku-jm`） |
+| 包目录 | `packages/source`、`packages/app` |
 | Android | `com.yohaku.reader`，Java 路径 `com/yohaku/reader` |
 | Tauri | `com.yohaku.desktop`，产物 `Yohaku.exe` / `Yohaku-windows-setup.exe` / `Yohaku-linux-*` / `Yohaku-android.apk` |
 | 存储 | `yohaku.*`；IDB `yohaku-offline` / `yohaku-sources` |
@@ -232,17 +213,16 @@ git grep -n -I -E 'jm_|jm-|jmsrc|jmcomic'
 ### 6.1 命令
 
 ```bash
-npm install                 # 同时把 site.example.ts 复制成 site.ts（占位）
-npm run build               # site → source → app
+npm install
+npm run build               # source → app
 npm run dev                 # Vite，仅 web 预览（没有原生桥，图片会受 CORS 限制）
-npm test                    # node --test，22 个单测
+npm test                    # node --test
 npx tsc --noEmit -p packages/app/tsconfig.json
 ```
 
-站点源打包（需要真实 `site.ts`）：
+打包任意脚本源：
 
 ```bash
-npm run pack:site           # → out/yohaku-site.ysrc
 node scripts/pack-source.mjs examples/demo out/demo.ysrc
 ```
 
@@ -259,7 +239,7 @@ npm run version:check       # CI 用它查漂移
 
 1. `npm run build`
 2. `npx tsc --noEmit -p packages/app/tsconfig.json`
-3. `npm test`（22/22；`integration.test.mjs` 默认 **skip**，要真实站点请 `npm run test:live`）
+3. `npm test`（全部通过；站点脚本测试在 `yohaku-jm`）
 
 改到 UI/缓存/路由/离线时，再加：
 
@@ -307,27 +287,21 @@ node scripts/checks/run.mjs --files=follows,download
 | `android.yml` | push main / 手动 | `Yohaku-android.apk`（签名并校验证书指纹） |
 | `linux.yml` | push main（路径过滤）/ 手动 | `.deb` + `.AppImage` + tar.gz |
 | `windows-tauri.yml` | push main（路径过滤）/ 手动 | NSIS 安装包 + 便携 exe |
-| `site-source.yml` | push main（只看打包输入）/ 手动 | `yohaku-site.ysrc` |
 | `ios.yml` | push main（路径过滤）/ 手动 | 仅未签名的 iOS 模拟器构建（验证工程，不发布资产） |
 | `sync-public.yml` | push main / 手动 | 公开镜像 `MushRw/yohaku-reader`（推前跑泄漏闸门） |
 | `audit-public.yml` | 每日 / 镜像完成后 / 手动 | 复查公开镜像全历史与 main 同步状态 |
 | `test.yml` | push main / 手动 | 构建 + `npm test`（含旧 `.ysrc` 兼容回归） |
 
 - 全部发布到同一个 prerelease `builds`，每次 `--clobber` 覆盖，不累积。
-- **`.ysrc` 与平台无关，所以它有自己的 workflow**。以前塞在 Windows job 里，它的新鲜度就绑在
-  那条流水线的路径过滤上：改模板的提交只要没命中 Windows 的 paths，release 里的文件就停在上一版，
-  没有任何东西会报错。现在 `site-source.yml` 只看打包输入（两个模板、三个打包脚本、`site-profile.ts`），
-  跑一次约 30 秒，并且不装依赖——`npm ci` 的 postinstall 会写出占位的 `site.ts`，正是下一步要替换的文件。
-- **模板行尾固定为 LF**（`.gitattributes`）。`core.autocrlf` 在 Windows 是开的、在 runner 上是关的，
-  同一提交会产出 CRLF 与 LF 两份 `.ysrc`，digest 永远对不上；固定之后本地 `npm run pack:site` 的 sha256
-  与 release 资产逐字节相同，`gh release view` 的 digest 可以直接用来验收发布步骤。
-- Secrets：`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`SITE_PROFILE_B64`。
-  缺任何一个，写档案/签名步骤会直接失败。
+- **`.ysrc` 的打包与发布已迁到 `MushRw/yohaku-jm`**（`site-source.yml`、`SITE_PROFILE_B64`、模板行尾的
+  `.gitattributes` 都在那边）。本仓库的 release 里不再有 `yohaku-site.ysrc`。
+- Secrets：`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`（发布签名）。
+  缺任何一个，签名步骤会直接失败。
 - Android 证书指纹钉在 `android.yml`：`338da470…125d98`。换 keystore 必须同一个提交改这里，
   否则签完名才被拦。keystore 本体在 `packages/app/android/keystore/`（gitignored）。
 - `test.yml` 在 Linux 上跑构建 + `npm test`（含旧 `.ysrc` 兼容样本 `packages/source/test/compat.test.mjs`）；
   `npm run check` 需要 Windows + 无头 Edge，仍在本地或单独触发。
-- `check-bundle.mjs` 在每个平台跑：确认 web bundle 里没有站点身份。
+- `check-bundle.mjs` 与站点模板一起迁到了 `yohaku-jm`；本仓库不再有站点身份可查。
 
 ---
 
@@ -395,7 +369,7 @@ npm run dev
 
 需要向交付方要的东西：
 
-- 真实 `site.ts`（或 `SITE_PROFILE_B64`）。没有它，站点源只能打包出占位，`pack:site` 会拒绝。
+- `MushRw/yohaku-jm` 仓库的访问权限（JM 图源打包与发布在那边；`SITE_PROFILE_B64` 也在那边）。
 - Android keystore 的密码（`keystore.properties`），以及确认 GitHub secrets 与之一致。
 - GitHub 仓库写权限（CI 往 `builds` release 上传产物）。
 

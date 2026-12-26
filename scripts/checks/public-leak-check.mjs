@@ -8,21 +8,15 @@
  * reachable: every path in the target tree, every blob in its history, and
  * every commit message. It fails closed.
  *
- * The real hosts and salts are never spelled out here. They come from the same
- * `SITE_PROFILE_B64` secret the release builds use (decoded in memory), or
- * locally from the git-ignored `packages/site-api/src/site.ts`. This file is
- * itself mirrored, so it must never print a value it matched — findings name
- * only the rule and the file/commit, with any needle in the text redacted.
+ * The JM site hosts and salts live in the separate `yohaku-jm` repository now,
+ * so this repo has no profile to compare against. The gate covers what a
+ * reader-only repo can leak on its own: private/build paths, unexpected
+ * binaries, archive payloads, oversized files and credential shapes.
  *
  *   node scripts/checks/public-leak-check.mjs                 local scan of HEAD
  *   node scripts/checks/public-leak-check.mjs --rev=<ref>     scan another ref (public audit)
- *   node scripts/checks/public-leak-check.mjs --require-profile   CI: stub/missing profile is fatal
- *
- * The structural rules (private-only paths, unexpected binaries, archive
- * payloads, oversized files, credential shapes) work without any profile.
  */
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -31,12 +25,10 @@ const execFileAsync = promisify(execFile);
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 const args = process.argv.slice(2);
-const flag = (name) => args.includes(`--${name}`);
 const value = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 
 const ROOT = resolve(value('root') ?? join(HERE, '../..'));
 const REV = value('rev') ?? 'HEAD';
-const REQUIRE_PROFILE = flag('require-profile');
 
 async function git(argv) {
   const { stdout } = await execFileAsync('git', argv, {
@@ -45,146 +37,6 @@ async function git(argv) {
     maxBuffer: 256 * 1024 * 1024,
   });
   return stdout;
-}
-
-/* ------------------------------------------------------------------ profile */
-
-function quotedStrings(block) {
-  const out = [];
-  const re = /'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g;
-  let match;
-  while ((match = re.exec(block))) out.push(match[1] ?? match[2] ?? match[3] ?? '');
-  return out;
-}
-
-function fieldStrings(text, field) {
-  const re = new RegExp(`\\b${field}\\s*:\\s*(\\[[\\s\\S]*?\\]|'(?:[^'\\\\]|\\\\.)*'|"(?:[^"\\\\]|\\\\.)*")`);
-  const match = text.match(re);
-  if (!match) return null;
-  return quotedStrings(match[1]).filter(
-    (s) => s.length > 0 && !s.includes('placeholder') && !s.includes('example.invalid'),
-  );
-}
-
-function parseProfile(text) {
-  const fields = {};
-  for (const name of [
-    'tokenSalt',
-    'contentSalts',
-    'bootstrapSalt',
-    'bootstrapUrls',
-    'imageMirrors',
-    'lineHosts',
-    'manifestHosts',
-  ]) {
-    const values = fieldStrings(text, name);
-    if (!values) return { error: name };
-    fields[name] = values;
-  }
-  if (fields.tokenSalt.length === 0 || fields.bootstrapSalt.length === 0) {
-    return { error: 'tokenSalt/bootstrapSalt' };
-  }
-  if (fields.lineHosts.length === 0 || fields.manifestHosts.length === 0) {
-    return { error: 'lineHosts/manifestHosts' };
-  }
-  return fields;
-}
-
-const SECOND_LEVEL = new Set(['com', 'net', 'org', 'gov', 'edu', 'ac', 'co', 'mil', 'gob', 'ltd', 'plc']);
-
-/**
- * Registrable-ish base so `www.foo.net`, `api.foo.net` and `*.foo.net` all
- * catch a leaked bare `foo.net`. Handles the common `x.com.cn` shape too.
- */
-function baseDomain(host) {
-  const labels = host.split('.').filter(Boolean);
-  if (labels.length <= 2) return host;
-  const tld = labels[labels.length - 1];
-  const second = labels[labels.length - 2];
-  if (tld.length === 2 && SECOND_LEVEL.has(second)) return labels.slice(-3).join('.');
-  return labels.slice(-2).join('.');
-}
-
-function buildNeedles(profile) {
-  const entries = new Map(); // lowercased needle -> rule label (first rule wins)
-  const add = (raw, kind) => {
-    const v = raw.trim().toLowerCase();
-    if (v.length >= 4 && !entries.has(v)) entries.set(v, kind);
-  };
-
-  for (const salt of [...profile.tokenSalt, ...profile.contentSalts, ...profile.bootstrapSalt]) {
-    if (salt.length >= 8) add(salt, 'site salt');
-  }
-
-  const candidates = [
-    ...profile.manifestHosts,
-    ...profile.lineHosts,
-    ...profile.imageMirrors,
-    ...profile.bootstrapUrls,
-  ];
-  for (const item of candidates) {
-    const raw = item.trim().toLowerCase();
-    if (!raw) continue;
-    let hostname = raw;
-    if (/^[a-z][a-z0-9+.-]*:\/\//.test(raw)) {
-      add(raw, 'site url');
-      try {
-        hostname = new URL(raw).hostname;
-      } catch {
-        continue;
-      }
-    }
-    hostname = hostname.replace(/[/?#].*$/, '').replace(/\.$/, '');
-    const wildcardless = hostname.replace(/^\*\./, '');
-    // Mirror entries may be brace patterns (`cdn-msp{1,2,3}.foo.cc`); strip the
-    // braces to reach the domain without pretending the pattern itself is a host.
-    const clean = hostname.replace(/\{[^}]*\}/g, '').replace(/\*/g, '');
-    for (const host of [wildcardless, clean]) {
-      if (!/^[a-z0-9.-]+$/.test(host) || !host.includes('.')) continue;
-      add(host, 'site host');
-      add(baseDomain(host), 'site domain');
-    }
-  }
-
-  return [...entries].map(([value, kind]) => ({ value, kind }));
-}
-
-function isStub(text) {
-  return (
-    text.includes('PLACEHOLDER_SITE') ||
-    text.includes('example.invalid') ||
-    text.includes('placeholder-token-salt')
-  );
-}
-
-function loadProfile() {
-  const raw = process.env.SITE_PROFILE_B64?.trim();
-  if (raw) {
-    const text = Buffer.from(raw, 'base64').toString('utf8');
-    if (!text.includes('export const SITE')) {
-      return { source: 'SITE_PROFILE_B64', bad: 'SITE_PROFILE_B64 does not decode to site.ts' };
-    }
-    if (isStub(text)) return { source: 'SITE_PROFILE_B64', bad: 'SITE_PROFILE_B64 holds the committed stub' };
-    const profile = parseProfile(text);
-    if (profile.error) {
-      return { source: 'SITE_PROFILE_B64', bad: `site profile is missing ${profile.error}` };
-    }
-    return { source: 'SITE_PROFILE_B64', placeholder: false, needles: buildNeedles(profile) };
-  }
-
-  const local = join(ROOT, 'packages/site-api/src/site.ts');
-  if (!existsSync(local)) return { source: null, placeholder: true, needles: [] };
-  const text = readFileSync(local, 'utf8');
-  if (isStub(text)) return { source: 'packages/site-api/src/site.ts', placeholder: true, needles: [] };
-  const profile = parseProfile(text);
-  if (profile.error) {
-    return { source: 'packages/site-api/src/site.ts', bad: `site profile is missing ${profile.error}` };
-  }
-  return {
-    source: 'packages/site-api/src/site.ts',
-    placeholder: false,
-    needles: buildNeedles(profile),
-  };
 }
 
 /* ------------------------------------------------------------------ rules */
@@ -313,19 +165,6 @@ const SECRET_PATTERNS = [
 
 /* ------------------------------------------------------------------ scan */
 
-const profile = loadProfile();
-if (profile.bad) {
-  console.error(`public-leak-check: ${profile.bad}; refusing to certify the mirror`);
-  process.exit(1);
-}
-if (profile.placeholder && REQUIRE_PROFILE) {
-  console.error('public-leak-check: no real site profile (set SITE_PROFILE_B64); refusing to certify the mirror');
-  process.exit(1);
-}
-
-const needles = profile.needles;
-const needleValues = needles.map((n) => n.value);
-
 const findings = [];
 const seenKeys = new Set();
 function report(kind, detail) {
@@ -335,20 +174,8 @@ function report(kind, detail) {
   findings.push({ kind, detail });
 }
 
-function redact(text) {
-  let out = String(text);
-  for (const needle of needleValues) {
-    const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    out = out.replace(new RegExp(escaped, 'gi'), '***');
-  }
-  return out;
-}
-
 function matchKinds(textLower) {
   const kinds = new Map();
-  for (const n of needles) {
-    if (textLower.includes(n.value)) kinds.set(n.kind, (kinds.get(n.kind) ?? 0) + 1);
-  }
   for (const [kind, pattern] of SECRET_PATTERNS) {
     if (pattern.test(textLower)) kinds.set(kind, 1);
   }
@@ -482,17 +309,12 @@ for (const record of logRaw.split('\x1e')) {
 if (findings.length > 0) {
   console.error(`public-leak-check: FAIL (${findings.length} finding${findings.length === 1 ? '' : 's'})`);
   for (const finding of findings.slice(0, 40)) {
-    console.error(`  - [${finding.kind}] ${redact(finding.detail)}`);
+    console.error(`  - [${finding.kind}] ${finding.detail}`);
   }
   if (findings.length > 40) console.error(`  ... and ${findings.length - 40} more`);
   process.exit(1);
 }
 
-if (profile.placeholder) {
-  console.warn(
-    'public-leak-check: warning: no real site profile on this machine; host/salt scan skipped (structural checks ran)',
-  );
-}
 console.log(
-  `public-leak-check: OK  rev=${headSha.slice(0, 7)} tracked=${headEntries.length} objects=${oids.length} needles=${needles.length} profile=${profile.placeholder ? 'stub' : 'real'}`,
+  `public-leak-check: OK  rev=${headSha.slice(0, 7)} tracked=${headEntries.length} objects=${oids.length}`,
 );

@@ -27,9 +27,9 @@ node scripts/pack-source.mjs examples/demo out/demo.ysrc
 「模板 + 打包时注入」：提交 `main.js.in`（以及需要白名单时的 `manifest.json.in`），把密钥和
 主机写成占位符，运行时生成的 `main.js` / `manifest.json` 才进包。
 
-仓库里的站点源就是照这个做的（`sources/site/`）：`scripts/lib/render-site-source.mjs` 负责替换，
-`scripts/build-site-source.mjs` 拿本机的部署档案 `site.ts` 填进去，`npm run pack:site` 串起两步。
-两个生成物都要进 `.gitignore`——它们是仓库里唯一含密钥和真实主机的文件，`check-bundle.mjs`
+JM 站点源就是照这个做的，但它在独立仓库 `MushRw/yohaku-jm` 里（模板 `sources/site/*.in`、
+打包脚本与部署档案 `site.ts` 都在那边）；阅读器仓库只保留本文件的公开契约与运行沙箱。
+两个生成物都要进 `.gitignore`——它们是仓库里唯一含密钥和真实主机的文件，那边的 `check-bundle.mjs`
 会反过来扫描 `.in` 模板，模板里出现真实主机就让构建失败。
 
 ## manifest.json
@@ -72,7 +72,7 @@ node scripts/pack-source.mjs examples/demo out/demo.ysrc
 
 - **更新**：覆盖安装，提示「已从 A 升级到 B」。
 - **相同版本、内容相同**：不重写，提示「已是该版本」。
-- **相同版本、内容不同**：替换并提示「版本号仍是 B，内容已更新」。（站点源每次重新打包会把
+- **相同版本、内容不同**：替换并提示「版本号仍是 B，内容已更新」。（`yohaku-jm` 的站点源每次重新打包会把
   内容摘要写进 `version` 的 `+构建` 后缀，例如 `1.0.0+a1b2c3d4`，所以任何模板或部署档案变化
   都会产生新的版本串。）
 - **更旧**：拒绝，提示已安装的版本；要回退得先删掉这个图源。

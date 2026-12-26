@@ -41,21 +41,11 @@ jobs:
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager "platforms;android-36" "build-tools;36.0.0" | tail -3
 
-      # See windows-tauri.yml: without this the APK ships the stub profile and
-      # cannot reach any server. Runs before `npm ci` on purpose.
-      - name: Write site profile
-        env:
-          SITE_PROFILE_B64: ${{ secrets.SITE_PROFILE_B64 }}
-        run: node packages/site-api/scripts/write-site.mjs
-
       - name: Install dependencies
         run: npm ci
 
       - name: Build web bundle
         run: npm run build
-
-      - name: Assert bundle carries the real site profile
-        run: node packages/site-api/scripts/check-bundle.mjs
 
       # All three shells read their version from `packages/app/package.json` via
       # scripts/sync-version.mjs. A stale copy here is how the desktop stayed at

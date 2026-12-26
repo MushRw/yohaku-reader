@@ -20,7 +20,6 @@ export default defineConfig({
   base: './',
   resolve: {
     alias: {
-      '@yohaku/site': fileURLToPath(new URL('../site-api/src/index.ts', import.meta.url)),
       '@yohaku/source': fileURLToPath(new URL('../source/src/index.ts', import.meta.url)),
     },
   },

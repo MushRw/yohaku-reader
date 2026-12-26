@@ -8,7 +8,7 @@
  * that actually lists the section.
  */
 
-import type { ComicSummary } from '@yohaku/site';
+import type { ComicSummary } from '@yohaku/source';
 import { activeSource } from '../lib/active';
 import { usePagedList } from '../lib/usePagedList';
 import { useSentinel } from '../lib/useSentinel';

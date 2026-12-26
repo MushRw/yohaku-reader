@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { authorNames, seriesSnapshot, type ComicSummary } from '@yohaku/site';
+import { authorNames, seriesSnapshot, type ComicSummary } from '@yohaku/source';
 import type { SourcedChapter } from '@yohaku/source';
 import { useApp } from '../lib/store';
 import { coverFor, routeSource, SourceGoneError } from '../lib/source';

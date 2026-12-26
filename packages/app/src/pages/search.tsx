@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { AlbumDetail, ComicSummary, SearchOrder } from '@yohaku/site';
-import { splitTerms } from '@yohaku/site';
+import type { AlbumDetail, ComicSummary, SearchOrder } from '@yohaku/source';
+import { splitTerms } from '@yohaku/source';
 import { useApp } from '../lib/store';
 import { activeSource } from '../lib/active';
 import { coverFor } from '../lib/source';

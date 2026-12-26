@@ -8,7 +8,7 @@
 
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import type { ComicSummary } from '@yohaku/site';
+import type { ComicSummary } from '@yohaku/source';
 import { coverFor, coverKey, sourceFor, useCoverTick } from '../lib/source';
 import { navigate, srcParam } from '../lib/router';
 import { categoryName, formatCount, timeAgo } from '../lib/format';

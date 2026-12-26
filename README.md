@@ -27,15 +27,9 @@ Yohaku 不绑定任何一个站点。装好之后它只知道一件事：你指�
 
 ```bash
 npm install
-npm run build                    # @yohaku/site → @yohaku/source → @yohaku/app
+npm run build                    # @yohaku/source → @yohaku/app
 npx tsc --noEmit -p packages/app/tsconfig.json
 npm test
-```
-
-站点源打包（需要本机 `site.ts` 里有真实档案）：
-
-```bash
-npm run pack:site      # → out/yohaku-site.ysrc
 ```
 
 `npm run check` 是端到端体检：它起一个无头 Edge，把「换源 → 详情 → 阅读 → 下载 → 追更」这些
@@ -51,26 +45,11 @@ npm run pack:site      # → out/yohaku-site.ysrc
 
 早期还有过一个 Electron 外壳，Windows 上已由 Tauri 版本取代后删除。
 
-## 站点身份
+## 站点图源
 
-站点源不在安装包里了，它是一份 `.ysrc`：`sources/site/main.js.in` 是提交的模板（写清了协议，
-不含任何秘密），真实的主机、盐和客户端版本在打包时才注入。
-
-- `packages/site-api/src/site.example.ts` 是提交的占位；
-- `packages/site-api/src/site.ts` 由 `npm install` 从占位复制而来，填入真实值，且被 `.gitignore`
-  排除；
-- `sources/site/main.js` 由 `npm run pack:site` 从模板生成（同样被忽略），里面就是带盐的成品。
-
-```bash
-npm run pack:site     # → out/yohaku-site.ysrc，在「图源设置 → 导入文件」里选它
-```
-
-`npm run site:check` 在占位档案上以非零码退出——发布构建不该带一个连不上任何服务器的身份。
-`build-site-source.mjs` 在占位档案上直接拒绝打包，否则打出来的源能导入、却每个请求都失败。
-
-密码学意义上这些盐只是「让请求看起来来自官方客户端」的共享秘密，不是账号凭据：`.ysrc` 落在
-哪个仓库、哪次 release，就等于它对谁可见。私有仓库的 release 资产里带着它，扩到公开之前要
-先把它从资产里删掉。
+Yohaku 本身不带任何站点。JM 图源（协议、签名、模板、打包与发布）在独立仓库
+`MushRw/yohaku-jm`，那个仓库产出 `yohaku-site.ysrc`，在本应用的「图源设置 → 导入文件」里导入。
+两者之间只隔一份 [SOURCE-FORMAT.md](SOURCE-FORMAT.md) 契约，阅读器仓库里查不到站点主机与盐。
 
 ## Cloudflare 部署（可选）
 
@@ -84,11 +63,10 @@ Worker 在 `/api/*` 提供邮箱密码账号和按用户隔离的 `.ysrc` 存储
 ## 公开镜像
 
 `MushRw/yohaku-reader` 是纯代码镜像。私有库每次 push `main`，`sync-public.yml` 先跑
-`scripts/checks/public-leak-check.mjs` 再推：拒绝私有路径（`.ysrc`、`site.ts`、生成物、构建产物、
-工作区笔记等）、意外的二进制与归档魔数、超大文件，并扫描目标树、全部历史 blob 和提交信息
-里是否出现真实主机、域名、盐或常见凭据形状。真实值由 `SITE_PROFILE_B64` 在内存里解出，
-既不写进仓库也不回显。`audit-public.yml` 另行复查公开库实际内容（额外分支/标签、历史偏离）。
-本地可跑 `npm run check:public`；有 `site.ts` 时连真实主机和盐一起扫，占位档案只跑结构检查。
+`scripts/checks/public-leak-check.mjs` 再推：拒绝私有路径（`.ysrc`、生成物、构建产物、工作区笔记等）、
+意外的二进制与归档魔数、超大文件，并扫描目标树、全部历史 blob 和提交信息里是否出现常见凭据形状。
+站点主机与盐已在独立仓库 `yohaku-jm`，本仓库没有档案可比对。`audit-public.yml` 另行复查公开库
+实际内容（额外分支/标签、历史偏离）。本地可跑 `npm run check:public`。
 
 ## 脚本源的沙箱
 

@@ -15,7 +15,7 @@
  * that means the same thing to both sides.
  */
 
-import type { ComicSummary } from './types.js';
+import type { ComicSummary } from './model.js';
 
 /**
  * How many words one query may require at once.

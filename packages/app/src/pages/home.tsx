@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { ComicSummary, PromoteSection } from '@yohaku/site';
+import type { ComicSummary, PromoteSection } from '@yohaku/source';
 import { LOCAL_SOURCE_ID, type LocalSource } from '@yohaku/source';
 import { useApp } from '../lib/store';
 import { activeSource, useSourcesVersion } from '../lib/active';

@@ -15,7 +15,7 @@
  * and a full zip library would be the package's first runtime dependency.
  */
 
-import type { ComicSummary, ReadPage, ReadPayload } from '@yohaku/site';
+import type { ComicSummary, ReadPage, ReadPayload } from '../model.js';
 import type {
   AlbumPage,
   ChapterPages,

@@ -20,7 +20,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { matchesAuthor, type ComicSummary } from '@yohaku/site';
+import { matchesAuthor, type ComicSummary } from '@yohaku/source';
 import { activeSource } from './active';
 import { readCache, writeCache } from './staleCache';
 import { isNetworkError, useReconnectRetry } from './useReconnect';

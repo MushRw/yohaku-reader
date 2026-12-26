@@ -9,7 +9,7 @@
  * say about themselves.
  */
 
-import type { ComicSummary } from '@yohaku/site';
+import type { ComicSummary } from '@yohaku/source';
 import { getSource, type Source, type SourceCaps } from '@yohaku/source';
 import { useCallback, useEffect, useState } from 'react';
 import { activeSource } from './active';

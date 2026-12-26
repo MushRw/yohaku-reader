@@ -11,7 +11,7 @@
  * distinction the shelf needs — nothing to follow, nothing to remind about.
  */
 
-import type { ComicSummary } from './types.js';
+import type { ComicSummary } from './model.js';
 
 export interface SeriesSnapshot {
   /** Number of chapters the album currently has. */

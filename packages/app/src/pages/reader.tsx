@@ -24,10 +24,10 @@ import {
   type MouseEvent as ReactMouseEvent,
   type RefObject,
 } from 'react';
-import type { ComicSummary, ReadPayload } from '@yohaku/site';
+import type { ComicSummary, ReadPayload } from '@yohaku/source';
 import type { SourcedChapter } from '@yohaku/source';
 import type { Source } from '@yohaku/source';
-import { needsDescramble, pageKeyFromPath, segmentCount } from '@yohaku/site';
+import { needsDescramble, pageKeyFromPath, segmentCount } from '@yohaku/source';
 import { useApp } from '../lib/store';
 import {
   progressKey as pageKeyOf,

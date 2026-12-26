@@ -15,6 +15,8 @@ on:
     paths:
       - 'packages/desktop-tauri/**'
       - 'packages/app/src/**'
+      - 'packages/source/src/**'
+      - 'packages/source/package.json'
       - 'packages/app/index.html'
       - 'packages/app/public/**'
       - 'packages/app/resources/**'
@@ -23,13 +25,6 @@ on:
       # carries it to the shells — a change to either must rebuild them.
       - 'packages/app/package.json'
       - 'scripts/**'
-      - 'packages/site-api/**'
-      # The site source is *not* here: it is platform-neutral and is packed by
-      # `site-source.yml`, which owns that file and its release asset. A change
-      # to one of the packing scripts still matches `scripts/**` above and
-      # rebuilds this app as well; `paths-ignore` cannot express "but not those
-      # three files" without also cancelling genuine app changes in the same
-      # commit, so the occasional redundant rebuild is the cheaper mistake.
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/windows-tauri.yml'
@@ -60,24 +55,11 @@ jobs:
         with:
           workspaces: packages/desktop-tauri/src-tauri -> target
 
-      # `site.ts` is git-ignored, so a fresh checkout has no site identity and
-      # the build silently falls back to the stub profile — an exe that starts
-      # up, draws the UI and fails every single request. Must run before
-      # `npm ci`, because its postinstall would create the stub first and
-      # `ensure-site.mjs` never overwrites an existing file.
-      - name: Write site profile
-        env:
-          SITE_PROFILE_B64: ${{ secrets.SITE_PROFILE_B64 }}
-        run: node packages/site-api/scripts/write-site.mjs
-
       - name: Install web dependencies
         run: npm ci
 
       - name: Build web bundle
         run: npm run build
-
-      - name: Assert bundle carries the real site profile
-        run: node packages/site-api/scripts/check-bundle.mjs
 
       # All three shells read their version from `packages/app/package.json` via
       # scripts/sync-version.mjs. A stale copy here is how the desktop stayed at

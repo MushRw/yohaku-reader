@@ -21,7 +21,7 @@
  * behaviour carry no `manual` flag and stay local until re-followed by hand.
  */
 
-import { chapterDelta, seriesSnapshot } from '@yohaku/site';
+import { chapterDelta, seriesSnapshot } from '@yohaku/source';
 import { getSource, listSources, type Source, type SourcedSummary } from '@yohaku/source';
 import { useEffect, useState } from 'react';
 import { activeSource } from './active';

@@ -24,7 +24,7 @@ import type {
   ReadPayload,
   ReadPage,
   WeekIssue,
-} from '@yohaku/site';
+} from '../model.js';
 import type {
   AlbumPage,
   ChapterPages,

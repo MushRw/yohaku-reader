@@ -14,7 +14,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { intersectByTerm, type ComicSummary, type SearchOrder } from '@yohaku/site';
+import { intersectByTerm, type ComicSummary, type SearchOrder } from '@yohaku/source';
 import { activeSource } from './active';
 import { readCache, writeCache } from './staleCache';
 import { isNetworkError, useReconnectRetry } from './useReconnect';

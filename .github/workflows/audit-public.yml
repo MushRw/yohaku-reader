@@ -35,8 +35,6 @@ jobs:
           node-version: 22
 
       - name: Check public refs, history and tree
-        env:
-          SITE_PROFILE_B64: ${{ secrets.SITE_PROFILE_B64 }}
         run: |
           set -euo pipefail
           PUBLIC=https://github.com/MushRw/yohaku-reader.git
@@ -57,7 +55,7 @@ jobs:
             sleep 5
           done
 
-          node scripts/checks/public-leak-check.mjs --rev=refs/remotes/public/main --require-profile
+          node scripts/checks/public-leak-check.mjs --rev=refs/remotes/public/main
 
           if ! git merge-base --is-ancestor refs/remotes/public/main origin/main; then
             echo "public main is not an ancestor of private main (rewritten or foreign commits)" >&2

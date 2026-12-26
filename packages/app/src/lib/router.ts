@@ -26,7 +26,7 @@ export type Route =
   | { name: 'source'; id: string }
   /** One source's settings: its folder, its account, its line. */
   | { name: 'sourceSettings'; id: string }
-  /** A name, not an id: the library has no author endpoint. See `@yohaku/site`'s author module. */
+  /** A name, not an id: the library has no author endpoint. See `@yohaku/source`'s author module. */
   | { name: 'author'; author: string }
   /** One home section, opened from its "更多" link. */
   | { name: 'section'; id: string; title?: string };

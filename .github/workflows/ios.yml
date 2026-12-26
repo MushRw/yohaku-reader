@@ -11,7 +11,9 @@ on:
     paths:
       - 'packages/app/ios/**'
       - 'packages/app/src/**'
+      - 'packages/source/src/**'
       - 'packages/app/package.json'
+      - 'packages/source/package.json'
       - 'packages/app/capacitor.config.json'
       - 'packages/app/vite.config.ts'
       - 'package.json'
@@ -34,19 +36,11 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Write site profile
-        env:
-          SITE_PROFILE_B64: ${{ secrets.SITE_PROFILE_B64 }}
-        run: node packages/site-api/scripts/write-site.mjs
-
       - name: Install dependencies
         run: npm ci
 
       - name: Build web bundle
         run: npm run build
-
-      - name: Assert bundle carries the real site profile
-        run: node packages/site-api/scripts/check-bundle.mjs
 
       - name: Assert version strings agree
         run: npm run version:check

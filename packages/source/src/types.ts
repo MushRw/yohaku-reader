@@ -30,7 +30,7 @@ import type {
   ReadPayload,
   SearchOrder,
   WeekIssue,
-} from '@yohaku/site';
+} from './model.js';
 
 /** Where a source comes from. Used by the source list, not by callers. */
 export type SourceKind = 'builtin' | 'opds' | 'script';

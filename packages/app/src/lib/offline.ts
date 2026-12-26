@@ -16,7 +16,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { ReadPayload } from '@yohaku/site';
+import type { ReadPayload } from '@yohaku/source';
 import { getSource, type Source } from '@yohaku/source';
 import { activeSource } from './active';
 import { getPrefs } from './prefs';

@@ -13,7 +13,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CategoryOrder, ComicSummary, WeekIssue } from '@yohaku/site';
+import type { CategoryOrder, ComicSummary, WeekIssue } from '@yohaku/source';
 import { useApp } from '../lib/store';
 import { activeSource } from '../lib/active';
 import { navigate } from '../lib/router';

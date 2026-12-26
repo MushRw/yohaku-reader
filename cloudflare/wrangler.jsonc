@@ -14,7 +14,7 @@
   // Custom domain on the account's own zone (workers.dev is blocked in CN).
   "routes": [
     {
-      "pattern": "yohaku.protocol.cc.cd",
+      "pattern": "yohaku.mushr.cc.cd",
       "custom_domain": true
     }
   ],

@@ -14,7 +14,7 @@
  * whether the bytes come from a file, a zip or a mock.
  */
 
-import type { ComicSummary, ReadPage } from '@yohaku/site';
+import type { ComicSummary, ReadPage } from '../model.js';
 import type {
   AlbumPage,
   ChapterPages,

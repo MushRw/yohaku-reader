@@ -16,7 +16,6 @@
     "@capacitor/core": "^8.6.0",
     "@tauri-apps/api": "^2.12.4",
     "@tauri-apps/plugin-dialog": "^2.9.0",
-    "@yohaku/site": "*",
     "@yohaku/source": "*",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"

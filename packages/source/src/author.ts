@@ -1,17 +1,13 @@
 /**
- * Author identity, as far as this protocol can express it.
+ * Author identity, as far as a source's payload can express it.
  *
- * The comic library has no author id: `/creator_author` is a different
- * catalogue (Patreon / Fanbox creators, ~21 000 of them, works that resolve to
- * `/media/library/...`) and does not overlap with the albums here. So an author
- * *is* a name, and a name is the whole identity — two people sharing one will
- * merge, which is the site's own limitation rather than something a client can
- * repair.
+ * Most sources have no author id: an author *is* a name, and a name is the
+ * whole identity — two people sharing one will merge, which is the upstream's
+ * own limitation rather than something a client can repair.
  *
- * `/comic` returns the authoritative list as an array of names; the paged
- * endpoints join the same names with spaces. Measured across albums: no element
- * of the array contains a space, and `array.join(' ')` matches the paged row
- * exactly, so splitting that string on whitespace recovers the same authors.
+ * Some list endpoints return the names as an array, while paged endpoints join
+ * the same names with spaces. `array.join(' ')` matches the paged row, so
+ * splitting that string on whitespace recovers the same authors.
  */
 
 /** Fields that carry "no author" as a literal string rather than as empty. */

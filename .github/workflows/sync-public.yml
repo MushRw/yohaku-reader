@@ -30,13 +30,10 @@ jobs:
       # The mirror must never carry private material even if a later commit
       # forgets the ignore rules. `public-leak-check.mjs` is the same gate the
       # scheduled audit runs against the public repo: forbidden paths, binaries
-      # and archives, every historical blob and commit message, and (from the
-      # SITE_PROFILE_B64 secret, decoded in memory) the real hosts and salts.
-      # It fails closed when the secret is missing and never prints matches.
+      # and archives, every historical blob and commit message, and credential
+      # shapes. It never prints matches.
       - name: Refuse to mirror private content
-        env:
-          SITE_PROFILE_B64: ${{ secrets.SITE_PROFILE_B64 }}
-        run: node scripts/checks/public-leak-check.mjs --require-profile
+        run: node scripts/checks/public-leak-check.mjs
 
       - name: Push code to the public mirror
         env:

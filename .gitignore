@@ -30,10 +30,6 @@ packages/desktop/release/
 .src2112/
 v2112/
 
-# Deployment profile: the real hosts and salts. Generated from
-# `site.example.ts` on install and never committed — this is the one file that
-# must stay private for the rest of the tree to be publishable.
-packages/site-api/src/site.ts
 
 # Editor / OS noise
 .DS_Store
@@ -56,18 +52,8 @@ packages/app/public/__offline_check.html
 # Packed source packages produced by scripts/pack-source.mjs
 out/
 
-# The site source with its salts and hosts baked in — both built from the
-# `.in` templates by scripts/build-site-source.mjs, never committed. The
-# templates are what is publishable; these two files are the secret.
-sources/site/main.js
-sources/site/manifest.json
+# Packed source archives are outputs, never source
+*.ysrc
 
-# The packed source is an output, and it carries the salts and the real hosts
-# inside. `npm run pack:site` writes it here; the site-source job writes it on
-# the runner. Neither should ever be tracked — the archive is what leaks if it
-# is, and it is the one file the repository promises not to contain.
-yohaku-site.ysrc
-
-# Wrangler local state and local dev secrets for the optional Cloudflare build
+# Wrangler local state
 cloudflare/.wrangler/
-**/.dev.vars
