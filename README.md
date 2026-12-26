@@ -75,7 +75,7 @@ npm run pack:site     # → out/yohaku-site.ysrc，在「图源设置 → 导入
 ## Cloudflare 部署（可选）
 
 `cloudflare/` 是同一套 SPA 的多用户托管形态：Workers Assets 伺服 `packages/app/dist`，同一个
-Worker 在 `/api/*` 提供邮箱密码账号和按用户隔离的 `.ysrc` 存储（D1 存元数据，R2 存归档字节）。
+Worker 在 `/api/*` 提供邮箱密码账号和按用户隔离的 `.ysrc` 存储（元数据与字节都在 D1）。
 图片仍由浏览器直接请求图床，API 请求也由浏览器直发，Cloudflare 不代理图片流量；阅读记录、
 追更和下载内容全部留在本机。设置页检测到 `/api/health` 才会显示「云端图源」区。
 

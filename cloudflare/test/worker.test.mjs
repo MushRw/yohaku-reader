@@ -1,11 +1,10 @@
 /**
  * Worker tests without a Cloudflare account: D1 is a thin adapter over Node's
- * built-in SQLite and R2 is an in-memory object map. The SQL in the migration
- * is executed verbatim, so a schema/query mismatch fails here rather than on
- * the first deployed request.
+ * built-in SQLite. Every migration is executed verbatim and in order, so a
+ * schema/query mismatch fails here rather than on the first deployed request.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -42,30 +41,13 @@ function fakeD1(sqlite) {
   };
 }
 
-function fakeR2() {
-  const objects = new Map();
-  return {
-    objects,
-    async put(key, value) {
-      const bytes = value instanceof ArrayBuffer ? new Uint8Array(value) : new TextEncoder().encode(String(value));
-      objects.set(key, bytes.slice());
-    },
-    async get(key) {
-      const bytes = objects.get(key);
-      if (!bytes) return null;
-      return { body: new Blob([bytes]).stream() };
-    },
-    async delete(key) {
-      objects.delete(key);
-    },
-  };
-}
-
 function makeEnv() {
   const sqlite = new DatabaseSync(':memory:');
-  const migration = readFileSync(join(HERE, '../migrations/0001_init.sql'), 'utf8');
-  sqlite.exec(migration);
-  return { DB: fakeD1(sqlite), SOURCES: fakeR2(), sqlite };
+  const dir = join(HERE, '../migrations');
+  for (const name of readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()) {
+    sqlite.exec(readFileSync(join(dir, name), 'utf8'));
+  }
+  return { DB: fakeD1(sqlite), sqlite };
 }
 
 async function call(env, path, { method = 'GET', cookie, body, origin } = {}) {

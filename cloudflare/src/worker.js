@@ -6,11 +6,13 @@
  *   1. Accounts: email + password (PBKDF2-SHA256) and a HttpOnly session
  *      cookie. There is no admin surface and no password reset mail; a
  *      deployment that wants either adds it here.
- *   2. Per-user `.ysrc` storage: metadata in D1, archive bytes in R2 under a
- *      key prefixed by the authenticated user's id. Every query is scoped by
- *      `user_id`, so one account can never list or download another's source.
- *      A `.ysrc` carries the upstream salts; treating it as private per-user
- *      data is the reason this layer exists.
+ *   2. Per-user `.ysrc` storage in D1: metadata and archive bytes live on the
+ *      same row. Every query is scoped by `user_id`, so one account can never
+ *      list or download another's source. A `.ysrc` carries the upstream
+ *      salts; treating it as private per-user data is the reason this layer
+ *      exists. Bytes were originally meant for R2, but R2 needs a payment
+ *      method to enable; packages are small and capped per account, so D1
+ *      alone keeps the deployment to one binding.
  *   3. Static assets: everything that is not `/api/*` is the built SPA. Image
  *      bytes are deliberately absent from this Worker — the reader's `<img>`
  *      tags fetch them straight from the image hosts in the browser, so CF
@@ -45,6 +47,15 @@ function bytesToBase64(bytes) {
   let binary = '';
   for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
   return btoa(binary);
+}
+
+/** BLOB columns come back as ArrayBuffer, a typed array, or a number array
+ *  depending on the D1/Node sqlite runtime; normalise all three. */
+function toBytes(value) {
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  if (Array.isArray(value)) return Uint8Array.from(value);
+  return new Uint8Array(0);
 }
 
 function base64Url(bytes) {
@@ -250,19 +261,17 @@ async function handleUpload(request, env, user, packageId) {
     }
   }
 
-  const bytes = await file.arrayBuffer();
-  const sha256 = await sha256Hex(new Uint8Array(bytes));
-  const blobKey = `users/${user.id}/sources/${packageId}.ysrc`;
-  await env.SOURCES.put(blobKey, bytes, { httpMetadata: { contentType: 'application/zip' } });
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const sha256 = await sha256Hex(bytes);
 
   const now = Date.now();
   await env.DB.prepare(
-    'INSERT INTO sources (user_id, id, name, version, size, sha256, blob_key, updated_at) ' +
+    'INSERT INTO sources (user_id, id, name, version, size, sha256, bytes, updated_at) ' +
       'VALUES (?, ?, ?, ?, ?, ?, ?, ?) ' +
       'ON CONFLICT(user_id, id) DO UPDATE SET name = excluded.name, version = excluded.version, ' +
-      'size = excluded.size, sha256 = excluded.sha256, blob_key = excluded.blob_key, updated_at = excluded.updated_at',
+      'size = excluded.size, sha256 = excluded.sha256, bytes = excluded.bytes, updated_at = excluded.updated_at',
   )
-    .bind(user.id, packageId, name, version, size, sha256, blobKey, now)
+    .bind(user.id, packageId, name, version, size, sha256, bytes, now)
     .run();
 
   return json({ package: { id: packageId, name, version, size, sha256, updatedAt: now } }, existing ? 200 : 201);
@@ -318,28 +327,22 @@ async function routeApi(request, env) {
 
     if (method === 'PUT') return handleUpload(request, env, user, packageId);
     if (method === 'DELETE') {
-      if (!env.SOURCES) return fail(503, '这个部署还没有绑定 R2 存储桶');
-      const row = await env.DB.prepare('SELECT blob_key FROM sources WHERE user_id = ? AND id = ?')
-        .bind(user.id, packageId)
-        .first();
-      if (!row) return fail(404, '云端没有这个图源');
-      await env.SOURCES.delete(String(row.blob_key));
-      await env.DB.prepare('DELETE FROM sources WHERE user_id = ? AND id = ?')
+      const info = await env.DB.prepare('DELETE FROM sources WHERE user_id = ? AND id = ?')
         .bind(user.id, packageId)
         .run();
+      if (!Number(info?.meta?.changes ?? 0)) return fail(404, '云端没有这个图源');
       return json({ ok: true });
     }
     if (method === 'GET') {
-      if (!env.SOURCES) return fail(503, '这个部署还没有绑定 R2 存储桶');
       const row = await env.DB.prepare(
-        'SELECT name, version, size, sha256, blob_key FROM sources WHERE user_id = ? AND id = ?',
+        'SELECT name, version, size, sha256, bytes FROM sources WHERE user_id = ? AND id = ?',
       )
         .bind(user.id, packageId)
         .first();
       if (!row) return fail(404, '云端没有这个图源');
-      const object = await env.SOURCES.get(String(row.blob_key));
-      if (!object) return fail(404, '云端图源文件丢失了');
-      return new Response(object.body, {
+      const bytes = toBytes(row.bytes);
+      if (!bytes.length) return fail(404, '云端图源文件丢失了');
+      return new Response(bytes, {
         status: 200,
         headers: {
           'content-type': 'application/zip',

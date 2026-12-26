@@ -2,17 +2,19 @@
 
 把应用作为静态 SPA 交给 Cloudflare Workers Assets，同一个 Worker 在 `/api/*` 提供账号和
 **按用户隔离的 `.ysrc` 存储**。图片不经过 Cloudflare：阅读器的 `<img>` 直接向图床请求，
-API 请求也由浏览器直接发（上游允许跨域）；Worker 只处理账号、D1 元数据和 R2 里的 `.ysrc`。
+API 请求也由浏览器直接发（上游允许跨域）；Worker 只处理账号和 D1 里的 `.ysrc`（元数据 + 字节）。
 
 ## 存的到底是什么
 
 | 数据 | 位置 | 说明 |
 |---|---|---|
 | 账号 / 会话 | D1 `users`、`sessions` | 密码 PBKDF2-SHA256（10 万次），会话 cookie `HttpOnly; SameSite=Lax` |
-| `.ysrc` 元数据 | D1 `sources` | 每条带 `user_id`，所有读写都按当前会话的 `user_id` 过滤 |
-| `.ysrc` 字节 | R2 `users/<user_id>/sources/<id>.ysrc` | 上限 2 MB/个、50 个/账号；覆盖上传按同 id 替换 |
+| `.ysrc` 元数据 + 字节 | D1 `sources`（`bytes` 为 BLOB） | 每条带 `user_id`，所有读写都按当前会话的 `user_id` 过滤；上限 2 MB/个、50 个/账号；覆盖上传按同 id 替换 |
 
-不存阅读历史、追更、收藏、下载的章节或图片。`.ysrc` 里有上游盐，所以 R2 和 D1 都按私有数据对待；
+字节放在 D1 而不是 R2：R2 需要账号先开通并绑定支付方式（`r2 bucket create` 报 code 10042），
+而单包上限 2 MB、每账号 50 个，D1 BLOB 的免费额度足够，还少一个绑定。
+
+不存阅读历史、追更、收藏、下载的章节或图片。`.ysrc` 里有上游盐，所以 D1 按私有数据对待；
 Worker 没有管理员接口，也没有找回密码邮件。公开对外的部署建议再加 Cloudflare Turnstile / 限流。
 
 ## 首次部署
@@ -26,7 +28,6 @@ npm install                         # 安装 wrangler
 
 npx wrangler d1 create yohaku
 # 把输出的 database_id 填回 wrangler.jsonc 的 d1_databases[0].database_id
-npx wrangler r2 bucket create yohaku-sources
 npx wrangler d1 migrations apply yohaku --remote -c wrangler.jsonc
 npx wrangler deploy -c wrangler.jsonc
 ```
@@ -59,4 +60,4 @@ npx wrangler dev -c wrangler.jsonc
   设置 `Cookie` 头，因此这条账号链路在纯浏览器里可能不可用；匿名阅读/搜索/章节不受影响。
 - **图片直连的前提**：图片主机允许浏览器直接加载（指令已统一加 `referrerPolicy="no-referrer"`）；
   若图床加 hotlink/Referer 校验或要求特殊请求头，需要在 Worker 增加图片代理（会改变流量路径）。
-- 这是同一条 SPA 的多用户部署，不存在管理员后台；账号泄漏或需要清空时直接操作 D1/R2。
+- 这是同一条 SPA 的多用户部署，不存在管理员后台；账号泄漏或需要清空时直接操作 D1。

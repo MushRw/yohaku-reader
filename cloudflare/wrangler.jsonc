@@ -9,19 +9,13 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
-  // Replace with the id printed by `wrangler d1 create yohaku`.
+  // Created with `wrangler d1 create yohaku`; remote migrations applied.
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "yohaku",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "435f2151-6cde-4c40-9fa8-7fe5b4aea821",
       "migrations_dir": "migrations"
-    }
-  ],
-  "r2_buckets": [
-    {
-      "binding": "SOURCES",
-      "bucket_name": "yohaku-sources"
     }
   ]
 }
