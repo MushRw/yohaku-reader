@@ -1,7 +1,7 @@
 /**
  * Cloudflare Worker for the hosted Yohaku build.
  *
- * Three jobs, all on the same origin as the app:
+ * Four jobs, all on the same origin as the app:
  *
  *   1. Accounts: email + password (PBKDF2-SHA256) and a HttpOnly session
  *      cookie. There is no admin surface and no password reset mail; a
@@ -17,6 +17,11 @@
  *      bytes are deliberately absent from this Worker — the reader's `<img>`
  *      tags fetch them straight from the image hosts in the browser, so CF
  *      never proxies page traffic.
+ *   4. `/api/relay/mangadex/*`: a read-only relay for the example MangaDex
+ *      source. That API puts a bot challenge in front of browser user agents,
+ *      and a page cannot change its own User-Agent; this route adds a client
+ *      UA server-side. Fixed upstream hosts and GET/HEAD only — never an open
+ *      proxy.
  *
  * Password hashing uses WebCrypto only (no Node built-ins), which is why the
  * same module runs in `wrangler dev` and in the Node test suite.
@@ -277,12 +282,59 @@ async function handleUpload(request, env, user, packageId) {
   return json({ package: { id: packageId, name, version, size, sha256, updatedAt: now } }, existing ? 200 : 201);
 }
 
+/** Upstream hosts the relay may read. MangaDex's API and cover host share the
+ *  same Cloudflare rule; `*.mangadex.network` page images are loaded by `<img>`
+ *  directly and need no relay. */
+const RELAY_UPSTREAMS = {
+  api: 'https://api.mangadex.org/',
+  uploads: 'https://uploads.mangadex.org/',
+};
+const RELAY_UA = 'Yohaku/1.0 (+https://github.com/MushRw/yohaku)';
+
+async function handleRelay(request, path, url) {
+  const method = request.method.toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD') return fail(405, '只支持 GET');
+  const match = /^\/api\/relay\/mangadex\/(api|uploads)\/(.*)$/.exec(path);
+  if (!match) return fail(404, '接口不存在');
+  const base = RELAY_UPSTREAMS[match[1]];
+  let target;
+  try {
+    target = new URL(match[2], base);
+  } catch {
+    return fail(400, '路径不正确');
+  }
+  /* 路径里带 %2e%2e 或编码斜杠时 URL 解析可能把目标带出白名单主机。 */
+  if (target.origin + '/' !== new URL(base).origin + '/' || !target.pathname.startsWith(new URL(base).pathname)) {
+    return fail(400, '路径不正确');
+  }
+  target.search = url.search;
+  let upstream;
+  try {
+    upstream = await fetch(target.toString(), {
+      method,
+      headers: { 'User-Agent': RELAY_UA, Accept: request.headers.get('accept') || '*/*' },
+    });
+  } catch {
+    return fail(502, '上游请求失败');
+  }
+  const headers = new Headers();
+  const type = upstream.headers.get('content-type');
+  if (type) headers.set('content-type', type);
+  const cache = upstream.headers.get('cache-control');
+  if (cache) headers.set('cache-control', cache);
+  /* 本地 `npm run dev` 的页面与 Worker 不同源；只读公开数据，放开来源无妨。 */
+  headers.set('access-control-allow-origin', '*');
+  headers.set('access-control-expose-headers', 'content-type');
+  return new Response(method === 'HEAD' ? null : upstream.body, { status: upstream.status, headers });
+}
+
 async function routeApi(request, env) {
   const url = new URL(request.url);
   const path = url.pathname;
   const method = request.method.toUpperCase();
 
   if (path === '/api/health' && method === 'GET') return json({ ok: true, cloud: true });
+  if (path.startsWith('/api/relay/')) return handleRelay(request, path, url);
   if (!env.DB) return fail(503, '这个部署还没有绑定 D1 数据库');
 
   if (!sameOrigin(request)) return fail(403, '跨站请求被拒绝');

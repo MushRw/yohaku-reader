@@ -15,31 +15,86 @@
  */
 
 const API = 'https://api.mangadex.org';
-const COVERS = 'https://uploads.mangadex.org/covers/';
+const UPLOADS = 'https://uploads.mangadex.org';
+const COVERS = UPLOADS + '/covers/';
 const LANG = 'en';
 const LIMIT = 12;
 
 /**
  * 桌面/安卓的原生桥会把这个头原样发出去；MangaDex 的 Cloudflare 规则会对
- * 「浏览器 UA」的 API 请求弹人机校验，对自带名称的客户端放行，所以这里
- * 明确报上名字。纯浏览器（fetch 不允许改 User-Agent）里这个头会被丢掉，
- * 那类部署仍然会被 403，属预期。
+ * 「浏览器 UA」的 API/封面请求弹人机校验，对自带名称的客户端放行，所以这里
+ * 明确报上名字。纯浏览器（fetch 不允许改 User-Agent）直连会被拦，这时退到
+ * 托管版 Worker 的只读中继（cloudflare/src/worker.js 的 /api/relay/mangadex，
+ * 由服务端带同样的 UA 去取）；直连成功过就不再探中继。
  */
+const RELAY = 'https://yohaku.mushr.cc.cd/api/relay/mangadex';
 const coverCache = {};
+let apiRelay = false;
+let coverRelay = false;
 
 const HEADERS = {
   Accept: 'application/json',
   'User-Agent': 'Yohaku/1.0 (+https://github.com/MushRw/yohaku)',
 };
 
-async function getJson(path) {
-  const res = await yohaku.http(API + path, { headers: HEADERS });
-  if (res.status !== 200) throw new Error('MangaDex HTTP ' + res.status);
+function parseJson(text) {
   try {
-    return JSON.parse(res.body);
+    return { ok: true, value: JSON.parse(text) };
   } catch (error) {
-    throw new Error('MangaDex 返回的不是 JSON');
+    return { ok: false };
   }
+}
+
+function headerType(headers) {
+  if (!headers) return '';
+  return String(headers['content-type'] || headers['Content-Type'] || '').toLowerCase();
+}
+
+async function getJson(path) {
+  if (!apiRelay) {
+    let res = null;
+    try {
+      res = await yohaku.http(API + path, { headers: HEADERS });
+    } catch (error) {
+      res = null;
+    }
+    if (res) {
+      const parsed = parseJson(res.body);
+      if (parsed.ok && res.status === 200) return parsed.value;
+      /* 能解析成 JSON 说明 API 真回了错误码；否则是被 Cloudflare 换了页面或请求失败。 */
+      if (parsed.ok) throw new Error('MangaDex HTTP ' + res.status);
+    }
+    apiRelay = true;
+  }
+  const relayed = await yohaku.http(RELAY + '/api' + path, { headers: { Accept: 'application/json' } });
+  if (relayed.status !== 200) throw new Error('MangaDex HTTP ' + relayed.status);
+  const data = parseJson(relayed.body);
+  if (!data.ok) throw new Error('MangaDex 返回的不是 JSON');
+  return data.value;
+}
+
+/**
+ * 取封面字节。直连时响应可能是被 Cloudflare 换掉的 HTML（状态 200 但不是
+ * image/*），所以看 content-type 判断是否真的拿到了图，不是就走中继。
+ */
+async function fetchCover(url) {
+  if (!coverRelay) {
+    try {
+      const res = await yohaku.http(url, { binary: true, headers: HEADERS });
+      const type = headerType(res.headers);
+      if (res.status === 200 && res.body && type.indexOf('image/') === 0) {
+        return { body: res.body, type: type };
+      }
+    } catch (error) {
+      /* 落到中继再试 */
+    }
+    coverRelay = true;
+  }
+  const path = url.indexOf(UPLOADS + '/') === 0 ? url.slice(UPLOADS.length) : url;
+  const res = await yohaku.http(RELAY + '/uploads' + path, { binary: true, headers: { Accept: 'image/*' } });
+  const type = headerType(res.headers);
+  if (res.status !== 200 || !res.body || type.indexOf('image/') !== 0) return null;
+  return { body: res.body, type: type };
 }
 
 /** MangaDex 的 title / description / tag 都是 { en: '…', ja: '…' } 形状。 */
@@ -62,9 +117,9 @@ function coverFile(manga) {
 
 function coverUrl(manga) {
   const file = coverFile(manga);
-  /* 256 的缩略图走脚本取字节（见 cover）：MangaDex 的封面主机对 WebView 的
-     浏览器 UA 弹 Cloudflare 人机校验，`<img src>` 直接加载会被拦；脚本自己
-     带 User-Agent 取回来再转 data URL 才不卡这一关。 */
+  /* 256 的缩略图走脚本取字节（见 cover）：MangaDex 的封面主机对浏览器 UA
+     弹 Cloudflare 人机校验，`<img src>` 直接加载会被拦；脚本带 User-Agent
+     取回来（直连不行就经由中继）再转 data URL 才不卡这一关。 */
   return file ? COVERS + manga.id + '/' + file + '.256.jpg' : undefined;
 }
 
@@ -236,10 +291,9 @@ async function listManga(path, params, req) {
       }
       if (!url) return [];
       if (coverCache[url]) return [coverCache[url]];
-      const res = await yohaku.http(url, { binary: true, headers: HEADERS });
-      if (res.status !== 200 || !res.body) return [];
-      const type = (res.headers && (res.headers['content-type'] || res.headers['Content-Type'])) || 'image/jpeg';
-      const dataUrl = 'data:' + String(type).split(';')[0] + ';base64,' + res.body;
+      const got = await fetchCover(url);
+      if (!got) return [];
+      const dataUrl = 'data:' + got.type.split(';')[0] + ';base64,' + got.body;
       coverCache[url] = dataUrl;
       return [dataUrl];
     } catch (error) {

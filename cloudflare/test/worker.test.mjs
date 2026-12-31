@@ -234,3 +234,43 @@ test('upload guards: auth, id shape, size and cross-origin mutations', async () 
   });
   assert.equal(crossSite.status, 403);
 });
+
+test('relay forwards MangaDex GETs with a client UA and refuses everything else', async () => {
+  const env = makeEnv();
+  const realFetch = globalThis.fetch;
+  const seen = [];
+  globalThis.fetch = async (input, init) => {
+    const request = new Request(input, init);
+    seen.push({ url: request.url, method: request.method, ua: request.headers.get('user-agent'), accept: request.headers.get('accept') });
+    return new Response(Uint8Array.from([1, 2, 3]), {
+      status: 200,
+      headers: { 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=60' },
+    });
+  };
+  try {
+    const raw = await fetchHandler(new Request(BASE + '/api/relay/mangadex/uploads/covers/a/b.256.jpg?v=2', { headers: { origin: 'https://app.example' } }), env);
+    assert.equal(raw.status, 200);
+    assert.deepEqual([...new Uint8Array(await raw.arrayBuffer())], [1, 2, 3]);
+    assert.equal(raw.headers.get('access-control-allow-origin'), '*');
+    assert.equal(raw.headers.get('content-type'), 'image/jpeg');
+    assert.equal(raw.headers.get('cache-control'), 'public, max-age=60');
+    assert.deepEqual(seen[0], {
+      url: 'https://uploads.mangadex.org/covers/a/b.256.jpg?v=2',
+      method: 'GET',
+      ua: 'Yohaku/1.0 (+https://github.com/MushRw/yohaku)',
+      accept: '*/*',
+    });
+    const head = await fetchHandler(new Request(BASE + '/api/relay/mangadex/api/manga', { method: 'HEAD' }), env);
+    assert.equal(head.status, 200);
+    assert.equal(seen[1].method, 'HEAD');
+
+    assert.equal((await call(env, '/api/relay/mangadex/api/manga?limit=1', { method: 'POST' })).status, 405);
+    assert.equal((await call(env, '/api/relay/mangadex/other/x')).status, 404);
+    assert.equal((await call(env, '/api/relay/mangadex/api//evil.example/x')).status, 200);
+    assert.equal(seen[seen.length - 1].url, 'https://api.mangadex.org/evil.example/x');
+    assert.equal((await call(env, '/api/relay/mangadex/api/..%2f..%2fevil')).status, 200);
+    assert.equal(seen[seen.length - 1].url, 'https://api.mangadex.org/..%2f..%2fevil');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

@@ -1,8 +1,14 @@
 # Cloudflare 部署（可选）
 
-把应用作为静态 SPA 交给 Cloudflare Workers Assets，同一个 Worker 在 `/api/*` 提供账号和
-**按用户隔离的 `.ysrc` 存储**。图片不经过 Cloudflare：阅读器的 `<img>` 直接向图床请求，
-API 请求也由浏览器直接发（上游允许跨域）；Worker 只处理账号和 D1 里的 `.ysrc`（元数据 + 字节）。
+把应用作为静态 SPA 交给 Cloudflare Workers Assets，同一个 Worker 在 `/api/*` 提供账号、
+**按用户隔离的 `.ysrc` 存储**和一条只读中继。图片不经过 Cloudflare：阅读器的 `<img>` 直接向图床请求，
+API 请求也由浏览器直接发（上游允许跨域）；Worker 只处理账号、D1 里的 `.ysrc`（元数据 + 字节），
+以及 `/api/relay/mangadex/*`。
+
+中继是给 `examples/mangadex` 这类「上游按 User-Agent 弹人机校验」的源用的：纯浏览器改不了
+`User-Agent`，直连会被 Cloudflare 换成人机校验页；这条路由在服务端带 `Yohaku/1.0` 的 UA 去取
+`api.mangadex.org` / `uploads.mangadex.org`，只放行 GET/HEAD 和这两个固定上游（不是开放代理），
+响应带 `access-control-allow-origin: *` 供本地 `npm run dev` 跨源使用。桌面/安卓的原生桥不经过它。
 
 ## 存的到底是什么
 
