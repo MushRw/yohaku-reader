@@ -16,6 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CategoryOrder, ComicSummary, WeekIssue } from '@yohaku/source';
 import { useApp } from '../lib/store';
 import { activeSource } from '../lib/active';
+import { hasDiscover } from '../lib/source';
 import { navigate } from '../lib/router';
 import { useAsync } from '../lib/useAsync';
 import { usePagedList } from '../lib/usePagedList';
@@ -84,7 +85,7 @@ export function DiscoverPage() {
   const canBrowse = caps.categories && caps.popular;
   const canWeek = caps.weekly;
   const canSchedule = caps.schedule;
-  if (!canBrowse && !canWeek && !canSchedule) {
+  if (!hasDiscover(caps)) {
     return (
       <StateView
         icon="info"
@@ -169,6 +170,14 @@ function DiscoverBody({
       </div>
 
       {tabs.length > 1 ? <Segmented items={tabs} value={tab} onChange={setTab} /> : null}
+
+      {!canBrowse && !canWeek && !canSchedule ? (
+        <StateView
+          icon="sparkle"
+          title="这个图源只有随机推荐"
+          detail="点右上角「随便看看」，随机抽一部。"
+        />
+      ) : null}
 
       {canBrowse ? (
         <div className={`feed${tabs.length > 1 ? '' : ' feed--lead'}`} hidden={tab !== 'category'}>

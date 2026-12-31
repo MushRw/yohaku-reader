@@ -21,6 +21,9 @@ node scripts/pack-source.mjs examples/demo out/demo.ysrc
 
 打包产物是一个 zip，文件名后缀 `.ysrc`。用 `unzip -l` 能直接看清里面有什么。
 
+`examples/` 下还有 `mangadex/`：接 MangaDex 公开 API 的在线图源，能当真实网络的完整参考
+（分页、搜索、章节、`random`、以及封面走 `yohaku.http({ binary: true })` 转 `data:` URL 的写法）。
+
 ## 带秘密的源
 
 有的站点要求每个请求带签名、响应还要解密，而且连它连哪个主机都不想公开。这种源用

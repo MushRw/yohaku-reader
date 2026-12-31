@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type UIEvent } from 'react';
 import { navigate, routeToHash, useRoute, lastDirection, type Route } from './lib/router';
 import type { SourceCaps } from '@yohaku/source';
+import { hasDiscover } from './lib/source';
 import { HomePage } from './pages/home';
 import { SearchPage } from './pages/search';
 import { LibraryPage } from './pages/library';
@@ -73,7 +74,7 @@ function AppView() {
      on a capability. */
   useEffect(() => {
     const { caps } = active;
-    if (route.name === 'discover' && !(caps.weekly || caps.schedule || (caps.categories && caps.popular))) {
+    if (route.name === 'discover' && !hasDiscover(caps)) {
       navigate({ name: 'home' } as Route, true);
     } else if (route.name === 'search' && !caps.search) {
       navigate({ name: 'home' } as Route, true);
@@ -381,7 +382,7 @@ function BottomNav({
      explains itself. 发现 and 搜索 are the two whose whole purpose is a
      capability, so those go. */
   const tabs = TABS.filter((tab) => {
-    if (tab.name === 'discover') return caps.weekly || caps.schedule || (caps.categories && caps.popular);
+    if (tab.name === 'discover') return hasDiscover(caps);
     if (tab.name === 'search') return caps.search;
     return true;
   });

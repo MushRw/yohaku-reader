@@ -100,6 +100,17 @@ export function sourceInstalled(id: string): boolean {
 }
 
 /**
+ * Whether a source has any feed the 发现 page can draw.
+ *
+ * `random` is its own entry point (the "随便看看" button in the top bar), but a
+ * source that only declares `random` still has a page worth showing; without
+ * this it was told "这个图源没有发现页" and the capability was unreachable.
+ */
+export function hasDiscover(caps: SourceCaps): boolean {
+  return Boolean(caps.weekly || caps.schedule || caps.random || (caps.categories && caps.popular));
+}
+
+/**
  * The source a route names, including one that has been removed.
  *
  * `undefined` means "no `src` in the hash", which is the active source — every

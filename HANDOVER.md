@@ -346,6 +346,7 @@ node scripts/checks/run.mjs --files=follows,download
 | `README.md` | 准 | 用户视角 |
 | `SOURCE-FORMAT.md` | 准 | `.ysrc` 的公开格式，写新图源先看它 |
 | `examples/demo` | 准 | 最小脚本源，可直接打包导入 |
+| `examples/mangadex` | 准 | 真实在线图源（MangaDex 公开 API），完整参考 |
 | `UI-TODO.md` | 部分过期 | 11-15 的 UI 评审；按第 8 节第 2 条读 |
 | `.workbuddy/memory/` | 本机 | agent 的长期笔记，**gitignored**，clone 后没有 |
 | `HANDOVER.md` | 本文件 | 改架构时顺手更新第 4、8 节 |

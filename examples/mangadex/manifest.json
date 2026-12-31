@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "id": "mangadex",
+  "name": "MangaDex",
+  "version": "1.0.0",
+  "description": "使用 MangaDex 公开 API 的在线图源，默认只列有英文翻译的作品",
+  "author": "yohaku",
+  "homepage": "https://mangadex.org",
+  "hosts": ["api.mangadex.org", "uploads.mangadex.org"],
+  "imageHosts": ["uploads.mangadex.org", "*.mangadex.network", "*.mangadex.org"],
+  "caps": {
+    "latest": true,
+    "search": true,
+    "random": true
+  }
+}
