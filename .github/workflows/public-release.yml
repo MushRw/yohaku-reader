@@ -11,8 +11,10 @@ name: Publish public release
 # the second line of defence if someone ever drops it into the private release.
 #
 # Needs the `PUBLIC_RELEASE_TOKEN` secret (a fine-grained PAT on
-# MushRw/yecomic with Contents: read and write). Without it the job
-# skips instead of failing every build; `workflow_dispatch` re-runs it by hand.
+# MushRw/yecomic with Contents: read and write). Without it the job does not
+# fail every build — it compares digests instead, stays a quiet notice when the
+# public release already matches, and warns with the stale asset names when it
+# does not. `workflow_dispatch` re-runs the copy by hand.
 on:
   workflow_run:
     workflows: ['android', 'Build Linux', 'Build Windows (Tauri)']
@@ -35,9 +37,46 @@ jobs:
     env:
       PUBLIC_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
     steps:
-      - name: Skip without a public release token
+      # Without the token nothing can be uploaded, but "skipped" must not read
+      # as "fine": compare digests and only stay quiet when the public release
+      # already matches. Otherwise warn and leave a summary a human can act on.
+      - name: No token — report instead of publishing
         if: env.PUBLIC_TOKEN == ''
-        run: echo "::notice::PUBLIC_RELEASE_TOKEN is not set; skipping the public release."
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          pub=$(gh api repos/MushRw/yecomic/releases --paginate \
+            --jq '.[] | select(.tag_name == "builds") | .assets[] | "\(.name) \(.digest)"' || true)
+          priv=$(gh release view builds -R MushRw/yecomic-main --json assets \
+            --jq '.assets[] | "\(.name) \(.digest)"')
+          stale=""
+          while read -r name digest; do
+            # `YeComic*` is exactly the client-package allowlist; the site
+            # source (`yecomic-site.ysrc`) is private and never published.
+            case "$name" in YeComic*) ;; *) continue ;; esac
+            [ -n "$digest" ] && [ "$digest" != "null" ] || continue
+            have=$(printf '%s\n' "$pub" | awk -v n="$name" '$1 == n { print $2; exit }')
+            [ "$have" = "$digest" ] || stale="$stale $name"
+          done <<< "$priv"
+          if [ -z "$stale" ]; then
+            echo "::notice::PUBLIC_RELEASE_TOKEN is not set; the public builds release already matches the private one."
+            exit 0
+          fi
+          echo "::warning::PUBLIC_RELEASE_TOKEN is not set; the public builds release is stale:${stale}"
+          {
+            echo "### Public release not updated"
+            echo ""
+            echo "\`PUBLIC_RELEASE_TOKEN\` is not set, so these assets on \`MushRw/yecomic\` lag behind this build:\`${stale}\`"
+            echo ""
+            echo "Create a fine-grained PAT on \`MushRw/yecomic\` with Contents: read and write, then:"
+            echo ""
+            echo '```'
+            echo 'gh secret set PUBLIC_RELEASE_TOKEN -R MushRw/yecomic-main'
+            echo '```'
+            echo ""
+            echo "Until then copy the changed files by hand; the audit job keeps warning while they differ."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Copy the client packages to the public release
         if: env.PUBLIC_TOKEN != ''

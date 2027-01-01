@@ -19,5 +19,8 @@
     "check:all": "npm run build && npm run check",
     "cloud:dev": "npm run build && npm --prefix cloudflare run dev",
     "cloud:deploy": "npm run build && npm --prefix cloudflare run deploy"
+  },
+  "devDependencies": {
+    "yaml": "^2.9.1"
   }
 }
