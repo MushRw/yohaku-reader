@@ -6,9 +6,11 @@ name: Audit the public mirror
 # public branch. This job checks what is actually on the public repo instead:
 # scans its entire reachable history (tree, blobs, commit messages) with the
 # same gate, requires it to stay an ancestor of this repo's main, and refuses
-# extra branches or tags, and any public release other than the `builds`
-# download release carrying only the allow-listed client packages. Failure
-# notifications are the alarm.
+# extra branches or tags, refuses any public release other than the `builds`
+# download release carrying only the allow-listed client packages, and warns
+# when those packages lag behind the private release (a missing publish token
+# would otherwise leave the download page serving old binaries, silently).
+# Failure notifications are the alarm.
 on:
   schedule:
     - cron: '23 3 * * *'
@@ -103,3 +105,40 @@ jobs:
             esac
           done <<< "$(gh api repos/MushRw/yecomic/releases --paginate --jq '.[].assets[].name')"
           echo "public release assets are limited to the client packages"
+
+      # The publish workflow copies the private release's assets over on every
+      # successful build, but it skips silently when its token is missing and
+      # can fail half way. Either way the public download page would keep
+      # serving an OLD binary while everything looks green — warn here so the
+      # drift is visible in the run and in the annotations. Digests are the
+      # only honest comparison: names and sizes stay the same across builds.
+      - name: Check the public release matches the private one
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          pub_list=$(gh api repos/MushRw/yecomic/releases --paginate \
+            --jq '.[] | select(.tag_name == "builds") | .assets[] | "\(.name)\t\(.digest)"')
+          priv_list=$(gh release view builds -R MushRw/yecomic-main --json assets \
+            --jq '.assets[] | "\(.name)\t\(.digest)"')
+          stale=0
+          while IFS=$'\t' read -r name priv; do
+            [ -n "$name" ] || continue
+            case "$name" in
+              YeComic.exe|YeComic-windows-setup.exe|YeComic-android.apk|YeComic-linux.AppImage|YeComic-linux.deb|YeComic-linux-x86_64.tar.gz) ;;
+              *) continue ;;
+            esac
+            pub=$(printf '%s\n' "$pub_list" | awk -F'\t' -v n="$name" '$1 == n { print $2; exit }')
+            if [ -z "$pub" ] || [ "$pub" = "null" ]; then
+              echo "::warning::$name is missing from the public builds release"
+              stale=1
+            elif [ -n "$priv" ] && [ "$priv" != "null" ] && [ "$pub" != "$priv" ]; then
+              echo "::warning::$name on the public builds release is stale (public ${pub#sha256:} vs private ${priv#sha256:})"
+              stale=1
+            fi
+          done <<< "$priv_list"
+          if [ "$stale" -ne 0 ]; then
+            echo "::warning::public assets lag behind the private builds release — set PUBLIC_RELEASE_TOKEN or copy the changed files by hand"
+          else
+            echo "public release matches the private builds release"
+          fi
