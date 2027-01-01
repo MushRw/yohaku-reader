@@ -450,7 +450,11 @@ function resolveResume(albumId: string, series: ComicSummary[], sourceId: string
       (entry.source ?? sourceId) === sourceId &&
       (String(entry.id) === albumId || series.some((s) => String(s.id) === entry.id)),
   );
-  const id = last ? String(last.id) : albumId;
+  /* With no history, start at the first chapter the source listed. Falling
+     back to the album id only worked because the site source lets id 1 and the
+     album id be the same number; a source whose chapter ids are their own
+     answers that with a 404. */
+  const id = last ? String(last.id) : series[0] ? String(series[0].id) : albumId;
   const page = readPageProgress(sourceId, id);
   return { id, page, inSeries: Boolean(last && String(last.id) !== albumId) };
 }

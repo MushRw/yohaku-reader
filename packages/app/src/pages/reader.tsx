@@ -615,8 +615,20 @@ export function ReaderPage({ id, src }: { id: string; src?: string }) {
   );
 
   /* The chapter list is what makes "next chapter" possible; a failure here
-     must not take the reader down with it. */
-  const chapter = useAsync<SourcedChapter[]>(() => origin.chapters(id).catch(() => []), [id]);
+     must not take the reader down with it.
+     `chapters()` takes the ALBUM id while the route carries a CHAPTER id, so
+     the album id only arrives with the payload (`series_id`; some sources let
+     the first chapter id double as the album id, so `payload.id` is the
+     fallback). Asking with the chapter id happened to work for the site
+     source, whose /chapter endpoint accepts both, and 404s on a source that
+     only serves /manga/<id>/feed. */
+  const chapterAlbum = read.data
+    ? String(read.data.payload.series_id ?? read.data.payload.id ?? id)
+    : '';
+  const chapter = useAsync<SourcedChapter[]>(
+    () => (chapterAlbum ? origin.chapters(chapterAlbum).catch(() => []) : Promise.resolve([])),
+    [chapterAlbum],
+  );
 
   /*
    * One request at a time until the reader can see something.
@@ -868,6 +880,10 @@ function ChapterSurface({
   const { toast } = useApp();
   const prefs = usePrefs();
   const albumId = String(data.id);
+  /* `payload.id` 是这一话的 id（进度、下载、章节定位都按它），作品 id 在
+     `series_id` 里。回到详情页/「作品详情」必须用作品 id：站点源拿章节 id
+     查作品也能歪打正着，严格一点的源（MangaDex）只会 404。 */
+  const seriesId = data.series_id ? String(data.series_id) : albumId;
   const pages = data.images ?? [];
   const total = pages.length;
   const progressKey = pageKeyOf(origin.id, albumId);
@@ -1169,7 +1185,6 @@ function ChapterSurface({
     /* The series id is what every later `/album` check asks for; a one-shot
        album answers with nothing to compare and is dropped by the first check,
        so no special case is needed here. */
-    const seriesId = data.series_id ? String(data.series_id) : albumId;
     recordRecent({
       id: albumId,
       source: origin.id,
@@ -1538,8 +1553,8 @@ function ChapterSurface({
   );
 
   const leave = useCallback(() => {
-    goBack({ name: 'detail', id: albumId });
-  }, [albumId]);
+    goBack({ name: 'detail', id: seriesId });
+  }, [seriesId]);
 
   /*
    * The reader owns "back" while it is mounted: a sheet is one step away from
@@ -1987,7 +2002,7 @@ function ChapterSurface({
             icon: 'info',
             label: '作品详情',
             detail: '简介、全部章节、下载整部',
-            onSelect: () => navigate({ name: 'detail', id: albumId, src: srcParam(origin.id) }),
+            onSelect: () => navigate({ name: 'detail', id: seriesId, src: srcParam(origin.id) }),
           },
         ]}
       />

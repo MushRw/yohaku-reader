@@ -7,8 +7,9 @@
  *   - 章节：/manga/{id}/feed
  *   - 页图：/at-home/server/{chapterId}，图片由 CDN 主机直出
  *
- * 章节名字在 feed 里就能拿到，pages() 只多查一次 /chapter/{id} 拿话数标题；
- * 外站章节（externalUrl）没有站内页图，直接跳过。
+ * 章节名字、作品 id（series_id）与话数标题都来自 /chapter/{id}；pages() 接受
+ * 章节 id，也接受作品 id（按第一话打开，详情页「开始阅读」在还没有阅读记录时
+ * 会这样调）。
  *
  * 页图主机由 at-home 返回（*.mangadex.network 或 uploads.mangadex.org 等），
  * 所以 manifest 的 imageHosts 把它们都列上，否则 pages() 的地址校验会拒绝。
@@ -176,6 +177,69 @@ async function listManga(path, params, req) {
   return { items: items, total: total, next: next };
 }
 
+function isReadable(chapter) {
+  const a = chapter.attributes || {};
+  /* 外链章节在别的站读，站内没有页图；pages 为 0 的没有内容。 */
+  return !a.externalUrl && a.pages > 0;
+}
+
+async function feedRows(mangaId) {
+  const base =
+    '/manga/' +
+    encodeURIComponent(mangaId) +
+    '/feed?limit=100&order[volume]=asc&order[chapter]=asc&contentRating[]=safe';
+  /* 先找英文版；没有英文翻译时退到任意语言，否则这个作品点进去是空的。 */
+  let language = 'en';
+  let data = await getJson(base + '&translatedLanguage[]=en');
+  let rows = (data.data || []).filter(isReadable);
+  if (!rows.length) {
+    language = '';
+    data = await getJson(base);
+    rows = (data.data || []).filter(isReadable);
+  }
+  return { rows: rows, language: language };
+}
+
+function chapterRows(feed) {
+  const rows = [];
+  const seen = {};
+  for (const chapter of feed.rows) {
+    if (seen[chapter.id]) continue;
+    seen[chapter.id] = true;
+    const a = chapter.attributes || {};
+    const number = a.chapter ? '第 ' + a.chapter + ' 话' : '章节';
+    const prefix = !feed.language && a.translatedLanguage ? '[' + a.translatedLanguage + '] ' : '';
+    rows.push({
+      id: chapter.id,
+      name: prefix + (a.title ? number + ' · ' + a.title : number),
+    });
+  }
+  return rows;
+}
+
+/** /chapter/{id} 只在 id 真是章节时存在；404 或其它失败返回 null，由调用方决定下一步。 */
+async function chapterInfo(id) {
+  try {
+    const data = await getJson('/chapter/' + encodeURIComponent(id));
+    return data && data.data ? data.data : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+function mangaIdOf(chapter) {
+  for (const rel of chapter.relationships || []) {
+    if (rel.type === 'manga' && rel.id) return rel.id;
+  }
+  return undefined;
+}
+
+function chapterLabel(info) {
+  const a = (info && info.attributes) || {};
+  if (a.chapter) return '第 ' + a.chapter + ' 话' + (a.title ? ' · ' + a.title : '');
+  return a.title || '章节';
+}
+
 ({
   async latest(req) {
     return listManga('/manga', { 'order[latestUploadedChapter]': 'desc' }, req);
@@ -212,38 +276,31 @@ async function listManga(path, params, req) {
     return toAlbum(data.data);
   },
 
-  async chapters(albumId) {
-    const base =
-      '/manga/' +
-      encodeURIComponent(albumId) +
-      '/feed?limit=100&order[volume]=asc&order[chapter]=asc&contentRating[]=safe';
-    /* 先找英文版；没有英文翻译时退到任意语言，否则这个作品点进去是空的。 */
-    let language = 'en';
-    let data = await getJson(base + '&translatedLanguage[]=en');
-    if (!(data.data || []).length) {
-      language = '';
-      data = await getJson(base);
+  async chapters(id) {
+    /* 详情页传作品 id（正常路径）。万一递来的是章节 id，/manga/<id>/feed
+       会回 200 加空列表而不是错误，所以空表时再查一次这个 id 是不是章节，
+       是的话取它所属作品的章节表。 */
+    let feed = await feedRows(id);
+    if (!feed.rows.length) {
+      const info = await chapterInfo(id);
+      const mangaId = info ? mangaIdOf(info) : undefined;
+      if (mangaId && mangaId !== id) feed = await feedRows(mangaId);
     }
-    const rows = [];
-    const seen = {};
-    for (const chapter of data.data || []) {
-      const a = chapter.attributes || {};
-      /* 外链章节在别的站读，站内没有页图。 */
-      if (a.externalUrl) continue;
-      if (!(a.pages > 0)) continue;
-      if (seen[chapter.id]) continue;
-      seen[chapter.id] = true;
-      const number = a.chapter ? '第 ' + a.chapter + ' 话' : '章节';
-      const prefix = !language && a.translatedLanguage ? '[' + a.translatedLanguage + '] ' : '';
-      rows.push({
-        id: chapter.id,
-        name: prefix + (a.title ? number + ' · ' + a.title : number),
-      });
-    }
-    return rows;
+    return chapterRows(feed);
   },
 
-  async pages(chapterId) {
+  async pages(id) {
+    /* 传进来的是章节 id；详情页在还没有阅读记录时直接用作品 id 打开「开始阅读」，
+       那条路径也接受：按这部作品的第一话算。 */
+    let info = await chapterInfo(id);
+    let chapterId = id;
+    if (!info) {
+      const feed = await feedRows(id);
+      const first = feed.rows[0];
+      if (!first) throw new Error('MangaDex 找不到这一话');
+      chapterId = first.id;
+      info = await chapterInfo(chapterId);
+    }
     const home = await getJson('/at-home/server/' + encodeURIComponent(chapterId));
     if (!home || home.result !== 'ok' || !home.baseUrl) {
       throw new Error('MangaDex 没有给出这一话的页图');
@@ -257,24 +314,17 @@ async function listManga(path, params, req) {
       return { page: index + 1, image: base + '/data/' + hash + '/' + file };
     });
 
-    let name = '章节';
-    try {
-      const info = await getJson('/chapter/' + encodeURIComponent(chapterId));
-      const a = (info.data && info.data.attributes) || {};
-      if (a.chapter) name = '第 ' + a.chapter + ' 话';
-      if (a.title) name = name === '章节' ? a.title : name + ' · ' + a.title;
-    } catch (error) {
-      /* 名字只是装饰，查不到不影响读图。 */
-    }
-
-    return {
-      payload: {
-        id: chapterId,
-        name: name,
-        scramble_id: 0,
-        images: images,
-      },
+    /* payload.id 是当前章节 id（阅读器拿它在章节表里定位当前话，也用作进度键）；
+       作品 id 必须放 series_id，书架/追更靠它把同一部作品的章节归到一起。 */
+    const payload = {
+      id: chapterId,
+      name: chapterLabel(info),
+      scramble_id: 0,
+      images: images,
     };
+    const albumId = info ? mangaIdOf(info) : undefined;
+    if (albumId) payload.series_id = albumId;
+    return { payload: payload };
   },
 
   /* cover() 可以是 async：应用首帧先画占位，等这里返回后自动补上（见

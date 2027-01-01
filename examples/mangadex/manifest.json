@@ -2,7 +2,7 @@
   "format": 1,
   "id": "mangadex",
   "name": "MangaDex",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "使用 MangaDex 公开 API 的在线图源，默认只列有英文翻译的作品",
   "author": "yohaku",
   "homepage": "https://mangadex.org",
