@@ -63,7 +63,7 @@ export interface Prefs {
   cacheLimitMB: number;
 }
 
-const STORAGE_KEY = 'yohaku.prefs';
+const STORAGE_KEY = 'yecomic.prefs';
 
 export const READ_AHEAD_MIN = 1;
 /**

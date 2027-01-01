@@ -27,7 +27,7 @@ async function git(cwd, args) {
 }
 
 async function makeRepo(t) {
-  const dir = await mkdtemp(join(tmpdir(), 'yohaku-leak-'));
+  const dir = await mkdtemp(join(tmpdir(), 'yecomic-leak-'));
   t.after(() => rm(dir, { recursive: true, force: true }).catch(() => undefined));
   await git(dir, ['init', '-q']);
   await git(dir, ['config', 'user.email', 'test@example.invalid']);
@@ -77,8 +77,8 @@ test('clean repository passes', async (t) => {
 test('private path in the tree is refused', async (t) => {
   const dir = await makeRepo(t);
   await commit(dir, { 'README.md': 'ok\n' });
-  await commit(dir, { 'out/yohaku-site.ysrc': 'stub\n' });
-  expectFinding(await runCheck(dir), 'forbidden path', 'out/yohaku-site.ysrc');
+  await commit(dir, { 'out/yecomic-site.ysrc': 'stub\n' });
+  expectFinding(await runCheck(dir), 'forbidden path', 'out/yecomic-site.ysrc');
 });
 
 test('.env file is refused', async (t) => {

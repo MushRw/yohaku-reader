@@ -225,7 +225,7 @@ await sleep(300);
 await ev(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes('添加图源')).click()`);
 const added = await until(`document.body.textContent.includes('测试书库')`, 10000);
 check('添加 OPDS 源', added);
-const stored = await ev(`localStorage.getItem('yohaku.sources')`);
+const stored = await ev(`localStorage.getItem('yecomic.sources')`);
 check('添加的源写进了存储', Boolean(stored) && stored.includes('测试书库') && stored.includes('opds'),
   String(stored).slice(0, 120));
 await shot('02-added');

@@ -5,8 +5,8 @@ name: Build Windows (Tauri)
 # ~90 MB. Rust is preinstalled on the GitHub Windows runner.
 #
 # Outputs two things:
-#   - Yohaku-Setup-*.exe : NSIS installer, installs for the current user
-#   - Yohaku.exe         : single portable executable, no installation
+#   - YeComic-Setup-*.exe : NSIS installer, installs for the current user
+#   - YeComic.exe         : single portable executable, no installation
 
 on:
   workflow_dispatch:
@@ -91,7 +91,7 @@ jobs:
         shell: pwsh
         run: |
           $target = "packages/desktop-tauri/src-tauri/target/release"
-          Get-ChildItem "$target/Yohaku.exe", "$target/bundle/nsis/*.exe" -ErrorAction SilentlyContinue |
+          Get-ChildItem "$target/YeComic.exe", "$target/bundle/nsis/*.exe" -ErrorAction SilentlyContinue |
             ForEach-Object { "{0,-56} {1,8:N2} MB" -f $_.Name, ($_.Length / 1MB) | Write-Host }
 
       - name: Publish installer to the builds release
@@ -104,8 +104,8 @@ jobs:
           New-Item -ItemType Directory -Force $out | Out-Null
           # Fixed asset names: the version lives inside the file, so a push
           # overwrites the old copy instead of adding another one.
-          Copy-Item "$target/bundle/nsis/*.exe" (Join-Path $out "Yohaku-windows-setup.exe")
-          Copy-Item "$target/Yohaku.exe" (Join-Path $out "Yohaku.exe")
+          Copy-Item "$target/bundle/nsis/*.exe" (Join-Path $out "YeComic-windows-setup.exe")
+          Copy-Item "$target/YeComic.exe" (Join-Path $out "YeComic.exe")
           # Release assets sit outside the Actions storage allowance, unlike
           # artifacts, which shared a 500 MB pool with Packages.
           gh release view builds *> $null

@@ -1,7 +1,7 @@
 /**
  * Minimal, dependency-free MD5 / AES-256-ECB / base64 primitives.
  *
- * Shared by the script sandbox (`yohaku.crypto`), page deshuffling and source
+ * Shared by the script sandbox (`yecomic.crypto`), page deshuffling and source
  * scripts. Web Crypto deliberately does not expose ECB, so we ship a compact
  * implementation instead. Everything here is byte-oriented and works
  * identically in the browser, in a WebView and in Node.

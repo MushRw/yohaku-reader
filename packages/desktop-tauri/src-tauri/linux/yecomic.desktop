@@ -6,19 +6,19 @@
 # desktop-file-validate in CI.
 #
 # The icon name must match the PNGs the bundler installs into
-# /usr/share/icons/hicolor/*/apps/ — both sides say `yohaku`.
+# /usr/share/icons/hicolor/*/apps/ — both sides say `yecomic`.
 [Desktop Entry]
 Type=Application
-Name=Yohaku
+Name=YeComic
 GenericName=Comic Reader
 GenericName[zh_CN]=漫画阅读器
 Comment=Comic reader with offline support
 Comment[zh_CN]=漫画阅读器，支持离线阅读
-Exec=yohaku
-Icon=yohaku
+Exec=yecomic
+Icon=yecomic
 Terminal=false
 Categories=Graphics;Viewer;
 Keywords=comic;manga;reader;
 Keywords[zh_CN]=漫画;阅读;离线;
-StartupWMClass=yohaku
+StartupWMClass=yecomic
 StartupNotify=true

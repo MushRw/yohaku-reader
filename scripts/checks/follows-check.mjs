@@ -96,16 +96,16 @@ const SCRIPT = `
     return { items: [{ id: '1', name: '追更测试书', author: '测试' }] };
   },
   async album(id) {
-    const res = await yohaku.http('${BASE}/api/album/' + id);
+    const res = await yecomic.http('${BASE}/api/album/' + id);
     if (res.status !== 200) throw new Error('HTTP ' + res.status);
     return JSON.parse(res.body);
   },
   async chapters(id) {
-    const res = await yohaku.http('${BASE}/api/chapters/' + id);
+    const res = await yecomic.http('${BASE}/api/chapters/' + id);
     return JSON.parse(res.body);
   },
   async pages(id) {
-    const res = await yohaku.http('${BASE}/api/pages/' + id);
+    const res = await yecomic.http('${BASE}/api/pages/' + id);
     const data = JSON.parse(res.body);
     /* series_id is what tells the reader which album this chapter belongs to;
        without it the chapter id becomes the follow's album id. */
@@ -231,7 +231,7 @@ const shot = async (name) => {
   const { data } = await send('Page.captureScreenshot', { format: 'png' });
   writeFileSync(join(OUT, `${name}.png`), Buffer.from(data, 'base64'));
 };
-const follows = () => ev(`localStorage.getItem('yohaku.follows')`);
+const follows = () => ev(`localStorage.getItem('yecomic.follows')`);
 const rowText = () => ev(`(document.querySelector('.followrow .row__sub')?.textContent ?? '').trim()`);
 
 const results = [];
@@ -269,8 +269,8 @@ check('导入后出现在图源列表', await until(`document.body.textContent.i
 /* 导入本身就切过去了；下面的提前断言一下，顺带证明这条行为没坏。 */
 check(
   '导入即切到追更测试源',
-  await until(`localStorage.getItem('yohaku.activeSource') === 'followtest'`, 8000),
-  await ev(`localStorage.getItem('yohaku.activeSource')`),
+  await until(`localStorage.getItem('yecomic.activeSource') === 'followtest'`, 8000),
+  await ev(`localStorage.getItem('yecomic.activeSource')`),
 );
 await sleep(400);
 
@@ -308,7 +308,7 @@ const followBtn = await ev(`(() => {
 check('详情页有追更按钮，初始未追更', followBtn === 'false|追更', followBtn);
 await ev(`document.querySelector('.btn--follow').click()`);
 const manual = await until(`(() => {
-  const e = (JSON.parse(localStorage.getItem('yohaku.follows') || '[]'))[0];
+  const e = (JSON.parse(localStorage.getItem('yecomic.follows') || '[]'))[0];
   return !!e && e.manual === true && e.source === 'followtest' && e.total === ${chapterCount};
 })()`, 10000);
 const entry = JSON.parse((await follows()) ?? '[]')[0] ?? {};
@@ -340,13 +340,13 @@ await shot('02-follow-baseline');
 /* 3b. 深链追更（没有详情页帮忙数章节）走的是基准分支：
      total=0 的第一次检查只学大小，不能把已有的 17 章报成新章。 */
 await ev(`(() => {
-  const list = JSON.parse(localStorage.getItem('yohaku.follows') || '[]');
+  const list = JSON.parse(localStorage.getItem('yecomic.follows') || '[]');
   for (const e of list) {
     e.total = 0; e.lastChapter = ''; e.checkedAt = 0;
     /* 旧版留下的行：name 空着、reading 是章节名，标题不能拿它顶替。 */
     e.name = ''; e.reading = '第七章 不该显示';
   }
-  localStorage.setItem('yohaku.follows', JSON.stringify(list));
+  localStorage.setItem('yecomic.follows', JSON.stringify(list));
 })()`);
 await ev(`location.reload()`);
 await sleep(800);
@@ -362,9 +362,9 @@ await shot('03-follow-baseline-check');
 /* 4. 服务端更新两章：重载后自动检查应报 +2 */
 chapterCount = 19;
 await ev(`(() => {
-  const list = JSON.parse(localStorage.getItem('yohaku.follows') || '[]');
+  const list = JSON.parse(localStorage.getItem('yecomic.follows') || '[]');
   for (const e of list) e.checkedAt = 0;
-  localStorage.setItem('yohaku.follows', JSON.stringify(list));
+  localStorage.setItem('yecomic.follows', JSON.stringify(list));
 })()`);
 /* 同文档的 hash 导航不会重新加载页面，内存里的 cache 会盖掉刚改的 checkedAt */
 await ev(`location.reload()`);

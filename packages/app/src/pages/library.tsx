@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { ComicSummary } from '@yohaku/source';
-import type { FavoriteFolder } from '@yohaku/source';
+import type { ComicSummary } from '@yecomic/source';
+import type { FavoriteFolder } from '@yecomic/source';
 import { useApp } from '../lib/store';
 import { sourceInstalled } from '../lib/source';
 import { usePagedList } from '../lib/usePagedList';

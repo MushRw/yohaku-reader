@@ -27,7 +27,7 @@ export function categoryName(item: {
 }
 
 /**
- * Author cleaning lives in `@yohaku/source` — it is a rule about the payload,
+ * Author cleaning lives in `@yecomic/source` — it is a rule about the payload,
  * not a presentation choice, and the source package has tests for it.
  */
-export { cleanAuthor } from '@yohaku/source';
+export { cleanAuthor } from '@yecomic/source';

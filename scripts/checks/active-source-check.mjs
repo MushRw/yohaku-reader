@@ -221,8 +221,8 @@ await sleep(250);
 await ev(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes('添加图源')).click()`);
 await until(`document.body.textContent.includes('测试书库')`, 10000);
 
-const activeId = await ev(`localStorage.getItem('yohaku.activeSource') ?? ''`);
-check('添加后自动切换为当前源', activeId.startsWith('opds_'), `yohaku.activeSource=${activeId}`);
+const activeId = await ev(`localStorage.getItem('yecomic.activeSource') ?? ''`);
+check('添加后自动切换为当前源', activeId.startsWith('opds_'), `yecomic.activeSource=${activeId}`);
 const tabsAfter = await navLabels();
 check('导航丢掉 发现 / 搜索', tabsAfter === '首页,书架,设置', `tabs=${tabsAfter}`);
 await shot('01-settings-switched');
@@ -262,8 +262,8 @@ const dimmed = await ev(`
   })()
 `);
 check('停用后行变灰并标注', dimmed);
-check('停用集已写入', (await ev(`localStorage.getItem('yohaku.disabledSources') ?? ''`)).includes('opds_'),
-  `disabled=${await ev(`localStorage.getItem('yohaku.disabledSources') ?? ''`)}`);
+check('停用集已写入', (await ev(`localStorage.getItem('yecomic.disabledSources') ?? ''`)).includes('opds_'),
+  `disabled=${await ev(`localStorage.getItem('yecomic.disabledSources') ?? ''`)}`);
 
 /* 现在只剩下本地源可用，再停用它应当被拒绝 */
 await ev(`
@@ -274,7 +274,7 @@ await ev(`
 `);
 await sleep(500);
 const refused = await ev(`document.body.textContent.includes('至少保留一个可用的图源')`);
-check('拒绝停用最后一个可用源', refused, `disabled=${await ev(`localStorage.getItem('yohaku.disabledSources') ?? ''`)}`);
+check('拒绝停用最后一个可用源', refused, `disabled=${await ev(`localStorage.getItem('yecomic.disabledSources') ?? ''`)}`);
 await shot('04-source-rows');
 
 /* --- 删源要问，删空之后设置还能进 -------------------------------- */
@@ -298,8 +298,8 @@ await setSwitch('测试书库', true);
 await sleep(300);
 await setSwitch('本地漫画', false);
 await sleep(300);
-check('两源时允许停用其一', (await ev(`localStorage.getItem('yohaku.disabledSources') ?? ''`)).includes('local'),
-  `disabled=${await ev(`localStorage.getItem('yohaku.disabledSources') ?? ''`)}`);
+check('两源时允许停用其一', (await ev(`localStorage.getItem('yecomic.disabledSources') ?? ''`)).includes('local'),
+  `disabled=${await ev(`localStorage.getItem('yecomic.disabledSources') ?? ''`)}`);
 
 /* The bin sits next to the switch; tapping it by accident used to delete the
    source outright. It asks now, and cancelling has to leave the row alone. */

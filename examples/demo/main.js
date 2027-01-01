@@ -3,17 +3,17 @@
  *
  * 规则只有三条：
  *   1. 整个文件求值的结果必须是这个对象（最后一行是一个表达式，不带 return）。
- *   2. 只通过 `yohaku.*` 接触外界，没有 window / document / fetch / localStorage。
+ *   2. 只通过 `yecomic.*` 接触外界，没有 window / document / fetch / localStorage。
  *   3. 参数和返回值都会被 JSON 序列化过，所以只能传纯数据（不传函数、Map、Blob）。
  *
- * `yohaku` 上有什么（全在这里了）：
- *   yohaku.http(url, { method, headers, body, binary }) -> Promise<{ status, headers, body }>
+ * `yecomic` 上有什么（全在这里了）：
+ *   yecomic.http(url, { method, headers, body, binary }) -> Promise<{ status, headers, body }>
  *       只能访问 manifest.hosts 里声明过的主机，否则直接报错。
  *       binary: true 时 body 是 base64。
- *   yohaku.crypto.md5(s) / aesEcbDecrypt(base64, key) / base64Decode(s) / base64Encode(s)
- *   yohaku.now()                     -> 毫秒时间戳
- *   yohaku.sleep(ms)                 -> Promise
- *   yohaku.log(...)                  -> 写进设置页的诊断日志
+ *   yecomic.crypto.md5(s) / aesEcbDecrypt(base64, key) / base64Decode(s) / base64Encode(s)
+ *   yecomic.now()                     -> 毫秒时间戳
+ *   yecomic.sleep(ms)                 -> Promise
+ *   yecomic.log(...)                  -> 写进设置页的诊断日志
  *
  * 需要实现的方法（caps 里声明为 true 的才必须实现）：
  *   latest(req)        -> { items, total?, next? }
@@ -30,7 +30,7 @@
 const BASE = 'https://api.example.com';
 
 async function getJson(path) {
-  const res = await yohaku.http(BASE + path);
+  const res = await yecomic.http(BASE + path);
   if (res.status !== 200) throw new Error('HTTP ' + res.status + ' ' + path);
   return JSON.parse(res.body);
 }

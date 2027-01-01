@@ -8,7 +8,7 @@
  * reachable: every path in the target tree, every blob in its history, and
  * every commit message. It fails closed.
  *
- * The JM site hosts and salts live in the separate `yohaku-jm` repository now,
+ * The JM site hosts and salts live in the separate `yecomic-jm` repository now,
  * so this repo has no profile to compare against. The gate covers what a
  * reader-only repo can leak on its own: private/build paths, unexpected
  * binaries, archive payloads, oversized files and credential shapes.
@@ -47,7 +47,7 @@ const MAX_SCAN_BYTES = 32 * 1024 * 1024;
 const EXEMPT_ARCHIVES = new Set(['packages/app/android/gradle/wrapper/gradle-wrapper.jar']);
 
 const PATH_RULES = [
-  [/(^|\/)yohaku-site\.ysrc$/i, 'site source archive'],
+  [/(^|\/)(yecomic|yohaku)-site\.ysrc$/i, 'site source archive'],
   [/^packages\/site-api\/src\/site\.ts$/, 'real site profile'],
   [/^sources\/site\/main\.js$/, 'generated site script'],
   [/^sources\/site\/manifest\.json$/, 'generated site manifest'],

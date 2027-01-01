@@ -23,7 +23,7 @@ permissions:
 jobs:
   audit:
     if: >-
-      github.repository == 'MushRw/yohaku' &&
+      github.repository == 'MushRw/yecomic-main' &&
       (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     steps:
@@ -39,7 +39,7 @@ jobs:
       - name: Check public refs, history and tree
         run: |
           set -euo pipefail
-          PUBLIC=https://github.com/MushRw/yohaku-reader.git
+          PUBLIC=https://github.com/MushRw/yecomic.git
 
           # The mirror has exactly one branch (main). The only permitted tag is
           # `builds`, which exists solely to give the download release a
@@ -94,12 +94,12 @@ jobs:
               echo "unexpected public release: $tag" >&2
               exit 1
             fi
-          done <<< "$(gh api repos/MushRw/yohaku-reader/releases --paginate --jq '.[].tag_name')"
+          done <<< "$(gh api repos/MushRw/yecomic/releases --paginate --jq '.[].tag_name')"
           while IFS= read -r name; do
             [ -n "$name" ] || continue
             case "$name" in
-              Yohaku.exe|Yohaku-windows-setup.exe|Yohaku-android.apk|Yohaku-linux.AppImage|Yohaku-linux.deb|Yohaku-linux-x86_64.tar.gz) ;;
+              YeComic.exe|YeComic-windows-setup.exe|YeComic-android.apk|YeComic-linux.AppImage|YeComic-linux.deb|YeComic-linux-x86_64.tar.gz) ;;
               *) echo "public release ships an unexpected asset: $name" >&2; exit 1 ;;
             esac
-          done <<< "$(gh api repos/MushRw/yohaku-reader/releases --paginate --jq '.[].assets[].name')"
+          done <<< "$(gh api repos/MushRw/yecomic/releases --paginate --jq '.[].assets[].name')"
           echo "public release assets are limited to the client packages"

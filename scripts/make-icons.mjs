@@ -61,7 +61,7 @@ const child = spawn(
     '--disable-gpu',
     '--no-first-run',
     '--no-default-browser-check',
-    '--user-data-dir=' + path.join(process.env.TEMP || '/tmp', 'yohaku-icon-profile'),
+    '--user-data-dir=' + path.join(process.env.TEMP || '/tmp', 'yecomic-icon-profile'),
     `--remote-debugging-port=${PORT}`,
     'about:blank',
   ],

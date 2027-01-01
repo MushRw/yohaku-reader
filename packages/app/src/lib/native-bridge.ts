@@ -10,7 +10,7 @@
  *     headers and the page origin (`http://tauri.localhost`) is not theirs, so a
  *     plain renderer fetch fails for page bytes — the same wall Android hits.
  *  2. Two transports are tried in order: a loopback HTTP server the Rust side
- *     runs on 127.0.0.1 (`/__yohaku/fetch`), then Tauri IPC (`yohaku_http`). The loopback
+ *     runs on 127.0.0.1 (`/__yecomic/fetch`), then Tauri IPC (`yecomic_http`). The loopback
  *     path is primary because it needs no injected global and no permission
  *     grant — an earlier build silently skipped the whole bridge when
  *     `window.__TAURI__` happened to be missing at bundle-eval time.
@@ -18,7 +18,7 @@
  *     which looks that up first. Same shape: `{ status, headers, data }` with
  *     `data` base64-encoded.
  *
- * Every bridged call is logged to `%LOCALAPPDATA%\com.yohaku.desktop\net.log`
+ * Every bridged call is logged to `%LOCALAPPDATA%\com.yecomic.desktop\net.log`
  * so a failure can be diagnosed after the fact — a packaged build has no console
  * anyone can read.
  */
@@ -54,7 +54,7 @@ const scope = window as unknown as {
 // through the bridge it is trying to report on.
 const nativeFetch = scope.fetch.bind(window);
 
-const KEY = 'yohaku-6f3a91c2';
+const KEY = 'yecomic-6f3a91c2';
 const PORT_FIRST = 47653;
 const PORT_TRIES = 8;
 const TIMEOUT_MS = 800;
@@ -102,7 +102,7 @@ async function probeLoopback(): Promise<Transport | null> {
     try {
       // Simple GET: no custom headers, so no preflight.
       const response = await withTimeout(
-        (signal) => nativeFetch(`${base}/__yohaku/ping?k=${KEY}`, { signal }),
+        (signal) => nativeFetch(`${base}/__yecomic/ping?k=${KEY}`, { signal }),
         TIMEOUT_MS,
       );
       if (!response.ok) continue;
@@ -112,7 +112,7 @@ async function probeLoopback(): Promise<Transport | null> {
       return {
         mode: 'loopback',
         call: async (url, method, headers, body) => {
-          const reply = await nativeFetch(`${base}/__yohaku/fetch?k=${KEY}`, {
+          const reply = await nativeFetch(`${base}/__yecomic/fetch?k=${KEY}`, {
             method: 'POST',
             // text/plain keeps this a "simple" request: no CORS preflight.
             headers: { 'content-type': 'text/plain;charset=utf-8' },
@@ -122,7 +122,7 @@ async function probeLoopback(): Promise<Transport | null> {
           return (await reply.json()) as NativeHttpResult;
         },
         log: (line) => {
-          void nativeFetch(`${base}/__yohaku/log?k=${KEY}&line=${encodeURIComponent(line)}`).catch(
+          void nativeFetch(`${base}/__yecomic/log?k=${KEY}&line=${encodeURIComponent(line)}`).catch(
             () => undefined,
           );
         },
@@ -144,7 +144,7 @@ function ipcTransport(): Transport | null {
   return {
     mode: 'ipc',
     call: (url, method, headers, body) =>
-      invoke('yohaku_http', {
+      invoke('yecomic_http', {
         url,
         method,
         headers: headers ?? null,
@@ -152,7 +152,7 @@ function ipcTransport(): Transport | null {
       }) as Promise<NativeHttpResult>,
     log: (line) => {
       try {
-        void Promise.resolve(invoke('yohaku_log', { line })).catch(() => undefined);
+        void Promise.resolve(invoke('yecomic_log', { line })).catch(() => undefined);
       } catch {
         /* logging must never throw into a request path */
       }

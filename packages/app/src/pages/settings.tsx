@@ -270,7 +270,7 @@ export function SettingsPage() {
       </div>
 
       <div className="center small muted" style={{ padding: '16px 16px 24px' }}>
-        Yohaku{version ? ` ${version}` : ''}
+        YeComic{version ? ` ${version}` : ''}
       </div>
 
       {confirmClear ? (

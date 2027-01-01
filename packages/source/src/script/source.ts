@@ -96,7 +96,7 @@ export class ScriptSource implements Source {
    *
    * This is the enforcement point. A script can ask for any URL it can
    * construct; the request is refused here, before it leaves the app, and the
-   * refusal arrives as a rejected `yohaku.http` the script has to handle.
+   * refusal arrives as a rejected `yecomic.http` the script has to handle.
    */
   private guardedHost(): ScriptHost {
     return {
@@ -313,7 +313,7 @@ export class ScriptSource implements Source {
     }).catch((error: unknown) => {
       /* Swallowing this made 「封面永远是占位」 impossible to diagnose: the
          only symptom was a card with one character on it. */
-      console.warn(`[yohaku] ${this.id} 的封面失败（${item.id}）`, error);
+      console.warn(`[yecomic] ${this.id} 的封面失败（${item.id}）`, error);
       this.covers.set(String(item.id), []);
     });
 

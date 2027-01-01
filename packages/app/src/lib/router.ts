@@ -26,13 +26,13 @@ export type Route =
   | { name: 'source'; id: string }
   /** One source's settings: its folder, its account, its line. */
   | { name: 'sourceSettings'; id: string }
-  /** A name, not an id: the library has no author endpoint. See `@yohaku/source`'s author module. */
+  /** A name, not an id: the library has no author endpoint. See `@yecomic/source`'s author module. */
   | { name: 'author'; author: string }
   /** One home section, opened from its "更多" link. */
   | { name: 'section'; id: string; title?: string };
 
 /** Position of the current entry inside our own stack (0 = the entry point). */
-const STATE_KEY = 'yohakuDepth';
+const STATE_KEY = 'yecomicDepth';
 
 interface RouteState {
   [STATE_KEY]?: number;

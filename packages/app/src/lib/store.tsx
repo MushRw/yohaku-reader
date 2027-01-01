@@ -21,7 +21,7 @@ import {
   type ReactNode,
 } from 'react';
 
-const THEME_KEY = 'yohaku.theme';
+const THEME_KEY = 'yecomic.theme';
 export type ThemeMode = 'dark' | 'light';
 
 function readTheme(): ThemeMode {
@@ -71,14 +71,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const offline = () => setOnline(false);
     const online = () => setOnline(true);
 
-    window.addEventListener('yohaku:offline', offline);
-    window.addEventListener('yohaku:online', online);
+    window.addEventListener('yecomic:offline', offline);
+    window.addEventListener('yecomic:online', online);
     window.addEventListener('offline', offline);
     window.addEventListener('online', online);
 
     return () => {
-      window.removeEventListener('yohaku:offline', offline);
-      window.removeEventListener('yohaku:online', online);
+      window.removeEventListener('yecomic:offline', offline);
+      window.removeEventListener('yecomic:online', online);
       window.removeEventListener('offline', offline);
       window.removeEventListener('online', online);
     };

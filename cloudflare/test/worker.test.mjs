@@ -13,7 +13,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fetchHandler } from '../src/worker.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const BASE = 'https://yohaku.test';
+const BASE = 'https://yecomic.test';
 
 function fakeD1(sqlite) {
   return {
@@ -257,7 +257,7 @@ test('relay forwards MangaDex GETs with a client UA and refuses everything else'
     assert.deepEqual(seen[0], {
       url: 'https://uploads.mangadex.org/covers/a/b.256.jpg?v=2',
       method: 'GET',
-      ua: 'Yohaku/1.0 (+https://github.com/MushRw/yohaku)',
+      ua: 'YeComic/1.0 (+https://github.com/MushRw/yecomic)',
       accept: '*/*',
     });
     const head = await fetchHandler(new Request(BASE + '/api/relay/mangadex/api/manga', { method: 'HEAD' }), env);

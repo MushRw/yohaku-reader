@@ -1,6 +1,6 @@
 name: Mirror code to the public repo
 
-# Every push to main is pushed verbatim to MushRw/yohaku-reader. The mirror is
+# Every push to main is pushed verbatim to MushRw/yecomic. The mirror is
 # code only: its Actions stay off, and the `.ysrc` and the real site profile
 # live here only. The one thing the mirror does carry besides code is the
 # `builds` release with the client packages, filled by `public-release.yml`
@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   sync:
-    if: github.repository == 'MushRw/yohaku'
+    if: github.repository == 'MushRw/yecomic-main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -47,5 +47,5 @@ jobs:
           chmod 600 ~/.ssh/public_sync
           ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
           export GIT_SSH_COMMAND="ssh -i ~/.ssh/public_sync -o IdentitiesOnly=yes"
-          git remote add public git@github.com:MushRw/yohaku-reader.git
+          git remote add public git@github.com:MushRw/yecomic.git
           git push public HEAD:refs/heads/main

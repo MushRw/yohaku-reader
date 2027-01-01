@@ -1,4 +1,4 @@
-package com.yohaku.reader;
+package com.yecomic.reader;
 
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;

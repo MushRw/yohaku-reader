@@ -25,7 +25,7 @@ import {
   getSource,
   registerSource,
   unregisterSource,
-} from '@yohaku/source';
+} from '@yecomic/source';
 import { localLibrary } from './local-library';
 import { createScriptHost } from './script-host';
 import {
@@ -58,7 +58,7 @@ export interface StoredSource {
   password?: string;
 }
 
-const KEY = 'yohaku.sources';
+const KEY = 'yecomic.sources';
 
 export function readStoredSources(): StoredSource[] {
   try {
@@ -83,7 +83,7 @@ function writeStoredSources(list: StoredSource[]): void {
   } catch {
     /* storage disabled: the source still works for this session */
   }
-  window.dispatchEvent(new Event('yohaku:sources'));
+  window.dispatchEvent(new Event('yecomic:sources'));
 }
 
 /** Url-safe id from a display name; two libraries called "书库" get _2, _3. */
@@ -134,8 +134,8 @@ export function bootSources(): void {
  * screen kept rendering a source object nothing could fetch from.
  */
 function announce(): void {
-  window.dispatchEvent(new Event('yohaku:sources'));
-  window.dispatchEvent(new Event('yohaku:active'));
+  window.dispatchEvent(new Event('yecomic:sources'));
+  window.dispatchEvent(new Event('yecomic:active'));
 }
 
 export function addOpdsSource(input: {
@@ -178,7 +178,7 @@ bootSources();
 /**
  * Packages live in IndexedDB, which is asynchronous, while `bootSources` runs
  * at module load. Rather than make every screen wait, scripts register when
- * they arrive and announce it: `active.ts` listens for `yohaku:sources`, so an
+ * they arrive and announce it: `active.ts` listens for `yecomic:sources`, so an
  * install whose selected source is a script lands on it a beat after first
  * paint instead of showing the wrong library.
  */
@@ -202,7 +202,7 @@ export async function bootScriptSources(): Promise<void> {
   const rows = await listPackages();
   if (rows.length === 0) return;
   for (const row of rows) registerScript(row);
-  window.dispatchEvent(new Event('yohaku:sources'));
+  window.dispatchEvent(new Event('yecomic:sources'));
 }
 
 /** Import a `.ysrc` the user picked. Throws `ManifestError` on a bad file. */

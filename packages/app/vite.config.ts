@@ -20,7 +20,7 @@ export default defineConfig({
   base: './',
   resolve: {
     alias: {
-      '@yohaku/source': fileURLToPath(new URL('../source/src/index.ts', import.meta.url)),
+      '@yecomic/source': fileURLToPath(new URL('../source/src/index.ts', import.meta.url)),
     },
   },
   build: {

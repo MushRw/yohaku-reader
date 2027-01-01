@@ -6,12 +6,12 @@ name: Publish public release
 #
 # Every client package for every platform is copied (the local `builds` folder
 # only keeps Windows and Android, the public release is the full set).
-# `yohaku-site.ysrc` stays private on purpose: it carries the real site hosts
+# `yecomic-site.ysrc` stays private on purpose: it carries the real site hosts
 # and the salt, and the mirror's leak gate rejects it. The allowlist here is
 # the second line of defence if someone ever drops it into the private release.
 #
 # Needs the `PUBLIC_RELEASE_TOKEN` secret (a fine-grained PAT on
-# MushRw/yohaku-reader with Contents: read and write). Without it the job
+# MushRw/yecomic with Contents: read and write). Without it the job
 # skips instead of failing every build; `workflow_dispatch` re-runs it by hand.
 on:
   workflow_run:
@@ -29,7 +29,7 @@ concurrency:
 jobs:
   publish:
     if: >-
-      github.repository == 'MushRw/yohaku' &&
+      github.repository == 'MushRw/yecomic-main' &&
       (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     env:
@@ -48,24 +48,24 @@ jobs:
           mkdir -p dist
           # Patterns are literal names on purpose: an allowlist is the one thing
           # that must not be inferred from whatever happens to sit in the release.
-          assets=$(gh api repos/MushRw/yohaku/releases/tags/builds --jq '.assets[].name' \
-            | grep -Ex 'Yohaku\.exe|Yohaku-windows-setup\.exe|Yohaku-android\.apk|Yohaku-linux\.AppImage|Yohaku-linux\.deb|Yohaku-linux-x86_64\.tar\.gz' || true)
+          assets=$(gh api repos/MushRw/yecomic-main/releases/tags/builds --jq '.assets[].name' \
+            | grep -Ex 'YeComic\.exe|YeComic-windows-setup\.exe|YeComic-android\.apk|YeComic-linux\.AppImage|YeComic-linux\.deb|YeComic-linux-x86_64\.tar\.gz' || true)
           if [ -z "$assets" ]; then
             echo "no publishable assets in the builds release" >&2
             exit 1
           fi
           while IFS= read -r name; do
             [ -n "$name" ] || continue
-            gh release download builds -R MushRw/yohaku -p "$name" -D dist --clobber
+            gh release download builds -R MushRw/yecomic-main -p "$name" -D dist --clobber
           done <<< "$assets"
           ls -l dist
 
           export GH_TOKEN="$PUBLIC_TOKEN"
           # Not a pre-release: `releases/latest/download/<name>` should resolve
           # for the public, unlike the rolling pre-release on the private side.
-          gh release view builds -R MushRw/yohaku-reader >/dev/null 2>&1 || \
-            gh release create builds -R MushRw/yohaku-reader \
+          gh release view builds -R MushRw/yecomic >/dev/null 2>&1 || \
+            gh release create builds -R MushRw/yecomic \
               --title "Latest builds" \
-              --notes "Newest package per platform, overwritten on every build. Source: https://github.com/MushRw/yohaku-reader" \
+              --notes "Newest package per platform, overwritten on every build. Source: https://github.com/MushRw/yecomic" \
               --target main
-          gh release upload builds -R MushRw/yohaku-reader dist/* --clobber
+          gh release upload builds -R MushRw/yecomic dist/* --clobber

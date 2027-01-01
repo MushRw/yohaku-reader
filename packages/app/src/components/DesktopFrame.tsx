@@ -112,7 +112,7 @@ export function DesktopFrame() {
         <span className="titlebar__mark" aria-hidden="true">
           <Icon name="bolt" size={12} />
         </span>
-        <span className="titlebar__name">Yohaku</span>
+        <span className="titlebar__name">YeComic</span>
         <div className="titlebar__btns">
           <button
             type="button"

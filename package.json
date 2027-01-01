@@ -1,5 +1,5 @@
 {
-  "name": "yohaku",
+  "name": "yecomic",
   "private": true,
   "version": "1.0.0",
   "license": "MIT",
@@ -9,10 +9,10 @@
     "packages/app"
   ],
   "scripts": {
-    "build": "npm run build -w @yohaku/source && npm run build -w @yohaku/app",
+    "build": "npm run build -w @yecomic/source && npm run build -w @yecomic/app",
     "version:sync": "node scripts/sync-version.mjs",
     "version:check": "node scripts/sync-version.mjs --check",
-    "dev": "npm run dev -w @yohaku/app",
+    "dev": "npm run dev -w @yecomic/app",
     "test": "node --experimental-strip-types --test packages/source/test/*.test.mjs scripts/checks/*.test.mjs cloudflare/test/*.test.mjs",
     "check": "node scripts/checks/run.mjs",
     "check:public": "node scripts/checks/public-leak-check.mjs",

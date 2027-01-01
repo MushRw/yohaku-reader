@@ -276,8 +276,8 @@ check('导入后出现在图源列表', added);
 /* 导入即切源，这里只等它落定。 */
 check(
   '导入即切到下载测试源',
-  await until(`localStorage.getItem('yohaku.activeSource') === 'dltest'`, 8000),
-  await ev(`localStorage.getItem('yohaku.activeSource')`),
+  await until(`localStorage.getItem('yecomic.activeSource') === 'dltest'`, 8000),
+  await ev(`localStorage.getItem('yecomic.activeSource')`),
 );
 await sleep(400);
 

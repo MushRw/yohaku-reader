@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Yohaku</string>
-    <string name="title_activity_main">Yohaku</string>
-    <string name="package_name">com.yohaku.reader</string>
-    <string name="custom_url_scheme">com.yohaku.reader</string>
+    <string name="app_name">YeComic</string>
+    <string name="title_activity_main">YeComic</string>
+    <string name="package_name">com.yecomic.reader</string>
+    <string name="custom_url_scheme">com.yecomic.reader</string>
 </resources>

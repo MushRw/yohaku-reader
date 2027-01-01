@@ -5,7 +5,7 @@
  * returns, but the page underneath it stays on its error screen — and a
  * dropped connection is not something the user can fix by tapping "重试".
  * So a load that failed for network reasons arms itself, and the next
- * `yohaku:online` event (emitted by the API client as soon as *any* request
+ * `yecomic:online` event (emitted by the API client as soon as *any* request
  * succeeds, including the 8-second health probe that runs while the app
  * believes it is offline) triggers the load again.
  *
@@ -24,7 +24,7 @@ export function isNetworkError(error: unknown): boolean {
 
 /**
  * Returns an `arm` function. Call it when a load failed for network reasons;
- * the retry runs on the next `yohaku:online` event.
+ * the retry runs on the next `yecomic:online` event.
  *
  * The callback is held in a ref rather than in the dependency list, so
  * callers can pass an inline closure without re-subscribing on every render.
@@ -40,9 +40,9 @@ export function useReconnectRetry(onRetry: () => void): () => void {
       armedRef.current = false;
       retryRef.current();
     };
-    window.addEventListener('yohaku:online', handler);
+    window.addEventListener('yecomic:online', handler);
     return () => {
-      window.removeEventListener('yohaku:online', handler);
+      window.removeEventListener('yecomic:online', handler);
       armedRef.current = false;
     };
   }, []);

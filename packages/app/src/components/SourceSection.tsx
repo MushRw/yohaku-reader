@@ -13,7 +13,7 @@
  */
 
 import { useRef, useState } from 'react';
-import type { Source } from '@yohaku/source';
+import type { Source } from '@yecomic/source';
 import { useApp } from '../lib/store';
 import {
   addOpdsSource,

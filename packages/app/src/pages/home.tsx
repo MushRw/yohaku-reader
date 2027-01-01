@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { ComicSummary, PromoteSection } from '@yohaku/source';
-import { LOCAL_SOURCE_ID, type LocalSource } from '@yohaku/source';
+import type { ComicSummary, PromoteSection } from '@yecomic/source';
+import { LOCAL_SOURCE_ID, type LocalSource } from '@yecomic/source';
 import { useApp } from '../lib/store';
 import { activeSource, useSourcesVersion } from '../lib/active';
 import { navigate, srcParam } from '../lib/router';
@@ -77,7 +77,7 @@ export function HomePage() {
           <span className="brand__mark" aria-hidden="true">
             <Icon name="bolt" size={14} />
           </span>
-          <span className="brand__name">Yohaku</span>
+          <span className="brand__name">YeComic</span>
         </div>
         {owner.caps.search ? (
           <button className="iconbtn" onClick={() => navigate({ name: 'search' })} aria-label="搜索">

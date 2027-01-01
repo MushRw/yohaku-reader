@@ -16,8 +16,8 @@
  */
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { ReadPayload } from '@yohaku/source';
-import { getSource, type Source } from '@yohaku/source';
+import type { ReadPayload } from '@yecomic/source';
+import { getSource, type Source } from '@yecomic/source';
 import { activeSource } from './active';
 import { getPrefs } from './prefs';
 import { pageSources } from './source';

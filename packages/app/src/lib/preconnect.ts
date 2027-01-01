@@ -19,7 +19,7 @@
  * is left alone, so the connection stays warm instead of being rebuilt.
  */
 
-const MARK = 'data-yohaku-preconnect';
+const MARK = 'data-yecomic-preconnect';
 
 export function preconnectImages(urls: readonly string[]): void {
   if (typeof document === 'undefined') return;

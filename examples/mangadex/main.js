@@ -35,7 +35,7 @@ let coverRelay = false;
 
 const HEADERS = {
   Accept: 'application/json',
-  'User-Agent': 'Yohaku/1.0 (+https://github.com/MushRw/yohaku)',
+  'User-Agent': 'YeComic/1.0 (+https://github.com/MushRw/yecomic)',
 };
 
 function parseJson(text) {
@@ -55,7 +55,7 @@ async function getJson(path) {
   if (!apiRelay) {
     let res = null;
     try {
-      res = await yohaku.http(API + path, { headers: HEADERS });
+      res = await yecomic.http(API + path, { headers: HEADERS });
     } catch (error) {
       res = null;
     }
@@ -67,7 +67,7 @@ async function getJson(path) {
     }
     apiRelay = true;
   }
-  const relayed = await yohaku.http(RELAY + '/api' + path, { headers: { Accept: 'application/json' } });
+  const relayed = await yecomic.http(RELAY + '/api' + path, { headers: { Accept: 'application/json' } });
   if (relayed.status !== 200) throw new Error('MangaDex HTTP ' + relayed.status);
   const data = parseJson(relayed.body);
   if (!data.ok) throw new Error('MangaDex 返回的不是 JSON');
@@ -81,7 +81,7 @@ async function getJson(path) {
 async function fetchCover(url) {
   if (!coverRelay) {
     try {
-      const res = await yohaku.http(url, { binary: true, headers: HEADERS });
+      const res = await yecomic.http(url, { binary: true, headers: HEADERS });
       const type = headerType(res.headers);
       if (res.status === 200 && res.body && type.indexOf('image/') === 0) {
         return { body: res.body, type: type };
@@ -92,7 +92,7 @@ async function fetchCover(url) {
     coverRelay = true;
   }
   const path = url.indexOf(UPLOADS + '/') === 0 ? url.slice(UPLOADS.length) : url;
-  const res = await yohaku.http(RELAY + '/uploads' + path, { binary: true, headers: { Accept: 'image/*' } });
+  const res = await yecomic.http(RELAY + '/uploads' + path, { binary: true, headers: { Accept: 'image/*' } });
   const type = headerType(res.headers);
   if (res.status !== 200 || !res.body || type.indexOf('image/') !== 0) return null;
   return { body: res.body, type: type };

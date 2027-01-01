@@ -85,7 +85,7 @@ export interface ScriptHost {
    * sockets on Android, `fetch` elsewhere) and enforces the host allowlist.
    */
   request(request: ScriptRequest): Promise<ScriptResponse>;
-  /** Diagnostics from the script. Optional; without it `yohaku.log` is a no-op. */
+  /** Diagnostics from the script. Optional; without it `yecomic.log` is a no-op. */
   log?(message: string): void;
   /** Per-source storage. Optional; without it the store behaves as empty and drops writes. */
   store?: ScriptStore;
@@ -163,7 +163,7 @@ const PRELUDE = `
   var now = __host_now, sleep = __host_sleep, log = __host_log;
   var sGet = __host_store_get, sSet = __host_store_set, sDel = __host_store_del;
 
-  globalThis.yohaku = {
+  globalThis.yecomic = {
     http: function (url, init) {
       /* The host answers with JSON text (it crosses the boundary as a string);
          scripts get the object, which is the whole point of an API here. */
@@ -194,6 +194,11 @@ const PRELUDE = `
       log(parts.join(' '));
     }
   };
+
+  /* Packages built before the rename still say \`yohaku.*\`. The same object
+     under the old name keeps every shipped .ysrc working; new code should use
+     \`yecomic.*\`. */
+  globalThis.yohaku = globalThis.yecomic;
 
   /* The host calls one function per source method. Both the argument and the
      result cross the boundary as JSON, so the bridge never has to reason about
@@ -232,7 +237,7 @@ const PRELUDE = `
 
 /**
  * Run right after the prelude: the natives exist only so the prelude can
- * close over them; a source should see `yohaku` and nothing else.
+ * close over them; a source should see `yecomic` and nothing else.
  */
 const DELETE_NATIVES = `
 (function () {
@@ -373,7 +378,7 @@ export class ScriptSandbox {
   private installBridge(): void {
     const ctx = this.ctx;
 
-    /* Native functions are installed, used by the prelude to build `yohaku`, then
+    /* Native functions are installed, used by the prelude to build `yecomic`, then
        removed from the global scope: the script's world should contain the
        documented API and nothing else. The prelude keeps its own references,
        so deleting the properties does not break them. */
@@ -505,7 +510,7 @@ export class ScriptSandbox {
    *
    * `run` is started immediately and its result resolved on the deferred. The
    * sandbox's job pump keeps running the VM's microtask queue meanwhile, which
-   * is what makes `await yohaku.http(...)` work without Asyncify.
+   * is what makes `await yecomic.http(...)` work without Asyncify.
    */
   private defer(run: () => Promise<unknown>): QuickJSHandle {
     const deferred = this.ctx.newPromise();

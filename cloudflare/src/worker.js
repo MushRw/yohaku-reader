@@ -1,5 +1,5 @@
 /**
- * Cloudflare Worker for the hosted Yohaku build.
+ * Cloudflare Worker for the hosted YeComic build.
  *
  * Four jobs, all on the same origin as the app:
  *
@@ -27,7 +27,7 @@
  * same module runs in `wrangler dev` and in the Node test suite.
  */
 
-const SESSION_COOKIE = 'yohaku_session';
+const SESSION_COOKIE = 'yecomic_session';
 const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
 const PBKDF2_ITERATIONS = 100_000;
 const MAX_PACKAGE_BYTES = 2 * 1024 * 1024;
@@ -289,7 +289,7 @@ const RELAY_UPSTREAMS = {
   api: 'https://api.mangadex.org/',
   uploads: 'https://uploads.mangadex.org/',
 };
-const RELAY_UA = 'Yohaku/1.0 (+https://github.com/MushRw/yohaku)';
+const RELAY_UA = 'YeComic/1.0 (+https://github.com/MushRw/yecomic)';
 
 async function handleRelay(request, path, url) {
   const method = request.method.toUpperCase();
@@ -401,8 +401,8 @@ async function routeApi(request, env) {
           'content-length': String(row.size),
           'content-disposition': `attachment; filename="${packageId}.ysrc"`,
           'cache-control': 'private, no-store',
-          'x-yohaku-version': String(row.version),
-          'x-yohaku-sha256': String(row.sha256),
+          'x-yecomic-version': String(row.version),
+          'x-yecomic-sha256': String(row.sha256),
         },
       });
     }
@@ -417,7 +417,7 @@ async function fetchHandler(request, env) {
     try {
       return await routeApi(request, env);
     } catch (error) {
-      console.error('yohaku api error', error);
+      console.error('yecomic api error', error);
       return fail(500, '服务器内部错误');
     }
   }

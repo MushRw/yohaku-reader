@@ -156,7 +156,7 @@
 **P0 返回逻辑**
 
 1. 装了 `@capacitor/app@8.1.2`，新增 `lib/backButton.ts`：处理器栈 + 优先级链（弹层 → 阅读页 → 当前页 → 首页「再按一次退出」，第一次 `minimizeApp` 并 toast）。`main.tsx` 在首次渲染前安装，web 端自动 no-op。
-2. `lib/router.ts` 改用 `history.state.yohakuDepth` 记录深度，新增 `goBack(fallback)`：深度 > 0 才 `history.back()`，否则 `replace` 到兜底页。详情页 3 处、登录页、ErrorBoundary、阅读页错误态全部替换；阅读页删除 `coldEntry` 判断。
+2. `lib/router.ts` 改用 `history.state.yecomicDepth` 记录深度，新增 `goBack(fallback)`：深度 > 0 才 `history.back()`，否则 `replace` 到兜底页。详情页 3 处、登录页、ErrorBoundary、阅读页错误态全部替换；阅读页删除 `coldEntry` 判断。
 3. `BottomNav` 的 tab 切换改 `navigate(route, true)`；`navigate()` 对「已在当前路由」直接返回，连点不再堆历史。
    - 验证：`.build/back-check.mjs` —— 首页 0 → 详情 1 → 返回 0；切 tab 恒为 0；冷启动深链返回落到首页；阅读页 Esc 回详情。
 

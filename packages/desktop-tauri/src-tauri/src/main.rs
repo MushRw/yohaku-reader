@@ -29,7 +29,7 @@ const USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleW
 /// Shared secret for the loopback bridge. It is *not* a security boundary — the
 /// socket is bound to 127.0.0.1 and only reachable from this machine. It exists
 /// so a stray local page cannot drive the proxy by guessing a well-known path.
-const BRIDGE_KEY: &str = "yohaku-6f3a91c2";
+const BRIDGE_KEY: &str = "yecomic-6f3a91c2";
 const BRIDGE_PORT_FIRST: u16 = 47653;
 const BRIDGE_PORT_TRIES: u16 = 8;
 
@@ -58,13 +58,13 @@ impl HttpResult {
 /// instead of in the home directory root.
 fn log_path() -> Option<PathBuf> {
     if let Some(base) = std::env::var_os("LOCALAPPDATA") {
-        return Some(PathBuf::from(base).join("com.yohaku.desktop").join("net.log"));
+        return Some(PathBuf::from(base).join("com.yecomic.desktop").join("net.log"));
     }
     if let Some(base) = std::env::var_os("XDG_STATE_HOME") {
-        return Some(PathBuf::from(base).join("com.yohaku.desktop").join("net.log"));
+        return Some(PathBuf::from(base).join("com.yecomic.desktop").join("net.log"));
     }
     let home = std::env::var_os("HOME")?;
-    Some(PathBuf::from(home).join(".local/state/com.yohaku.desktop/net.log"))
+    Some(PathBuf::from(home).join(".local/state/com.yecomic.desktop/net.log"))
 }
 
 fn log_line(message: &str) {
@@ -202,7 +202,7 @@ async fn send(
 /// side: the loopback bridge below is the primary transport because it does not
 /// depend on any injected global or permission grant.
 #[tauri::command]
-async fn yohaku_http(
+async fn yecomic_http(
     url: String,
     method: Option<String>,
     headers: Option<HashMap<String, String>>,
@@ -217,7 +217,7 @@ async fn yohaku_http(
 
 /// Lets the frontend write into the same `net.log`.
 #[tauri::command]
-fn yohaku_log(line: String) {
+fn yecomic_log(line: String) {
     log_line(&format!("js {line}"));
 }
 
@@ -622,7 +622,7 @@ fn chapters_of_archive(base: &Path, path: &Path, title: &str) -> Vec<LocalChapte
  * screen would make the scan slow and the shelf useless.
  */
 #[tauri::command]
-fn yohaku_local_scan(root: String) -> Result<Vec<LocalBook>, String> {
+fn yecomic_local_scan(root: String) -> Result<Vec<LocalBook>, String> {
     let base = grant_root(&root)?;
     let entries = std::fs::read_dir(&base).map_err(|error| format!("读不了 {root}: {error}"))?;
     let mut books: Vec<LocalBook> = Vec::new();
@@ -678,7 +678,7 @@ fn yohaku_local_scan(root: String) -> Result<Vec<LocalBook>, String> {
 
 /** Which folders are currently reachable; the settings screen shows these. */
 #[tauri::command]
-fn yohaku_local_roots() -> Vec<String> {
+fn yecomic_local_roots() -> Vec<String> {
     local_roots()
         .lock()
         .map(|roots| roots.iter().map(|root| root.to_string_lossy().to_string()).collect())
@@ -849,13 +849,13 @@ fn handle_request(mut request: tiny_http::Request) {
     }
 
     match path.as_str() {
-        "/__yohaku/ping" => reply(request, 200, "{\"ok\":true}".to_string()),
-        "/__yohaku/log" => {
+        "/__yecomic/ping" => reply(request, 200, "{\"ok\":true}".to_string()),
+        "/__yecomic/log" => {
             let line = query_param(&url, "line").unwrap_or_default();
             log_line(&format!("js {line}"));
             reply(request, 200, "{\"ok\":true}".to_string())
         }
-        "/__yohaku/file" => {
+        "/__yecomic/file" => {
             let path = query_param(&url, "path").unwrap_or_default();
             if path.is_empty() {
                 return reply_bytes(request, 400, b"{\"error\":\"no path\"}".to_vec(), "application/json");
@@ -866,7 +866,7 @@ fn handle_request(mut request: tiny_http::Request) {
                 reply_file(request, Path::new(&path));
             }
         }
-        "/__yohaku/fetch" => {
+        "/__yecomic/fetch" => {
             let mut body = String::new();
             let _ = request
                 .as_reader()
@@ -930,7 +930,7 @@ async fn startup_probe() {
     // Neutral default: the repo must not name the real site. Override when a
     // real baseline is needed.
     let probe =
-        std::env::var("YOHAKU_PROBE_URL").unwrap_or_else(|_| "https://example.com/".to_string());
+        std::env::var("YECOMIC_PROBE_URL").unwrap_or_else(|_| "https://example.com/".to_string());
     let result = send(&probe, "GET", None, None).await;
     log_line(&format!(
         "probe status={} bytes={} error={:?}",
@@ -951,11 +951,11 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            yohaku_http,
-            yohaku_log,
-            yohaku_local_scan,
-            yohaku_local_roots
+            yecomic_http,
+            yecomic_log,
+            yecomic_local_scan,
+            yecomic_local_roots
         ])
         .run(tauri::generate_context!())
-        .expect("failed to start Yohaku");
+        .expect("failed to start YeComic");
 }

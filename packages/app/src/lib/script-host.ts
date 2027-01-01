@@ -1,18 +1,18 @@
 /**
  * The one hole in the sandbox: HTTP, performed by the app.
  *
- * A script asks `yohaku.http(url, init)` and gets bytes back. It never holds a
+ * A script asks `yecomic.http(url, init)` and gets bytes back. It never holds a
  * socket: the request is made here, with the same transport the rest of the
  * app uses (native sockets on Android, so no CORS and a real timeout), and the
  * manifest's host allowlist has already been enforced upstream by
  * `ScriptSource` before this is called.
  *
- * `yohaku.log` lands in a small ring buffer per source instead of the console: the
+ * `yecomic.log` lands in a small ring buffer per source instead of the console: the
  * Android WebView drops `console.log`, and "why is this source empty" is a
  * question a reader should be able to answer from the settings screen.
  */
 
-import type { ScriptHost, ScriptRequest, ScriptStore } from '@yohaku/source';
+import type { ScriptHost, ScriptRequest, ScriptStore } from '@yecomic/source';
 import { androidFetch } from './android-fetch';
 
 const REQUEST_TIMEOUT_MS = 20_000;
@@ -28,7 +28,7 @@ const logs = new Map<string, string[]>();
  * the key is what stops two sources from reading each other's session.
  */
 function storeFor(sourceId: string): ScriptStore {
-  const key = `yohaku.source.${sourceId}.store`;
+  const key = `yecomic.source.${sourceId}.store`;
   const read = (): Record<string, string> => {
     try {
       const raw = localStorage.getItem(key);
@@ -154,12 +154,12 @@ export function createScriptHost(sourceId: string): ScriptHost {
            is over. `store.tsx` turns this into the offline banner. A `silent`
            request (a line probe) says nothing either way — the source expected
            some of them to fail. */
-        if (!request.silent) window.dispatchEvent(new Event('yohaku:online'));
+        if (!request.silent) window.dispatchEvent(new Event('yecomic:online'));
         return { status: response.status, headers, body };
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         scriptLog(sourceId, `${request.method} ${request.url} failed: ${message}`);
-        if (!request.silent) window.dispatchEvent(new Event('yohaku:offline'));
+        if (!request.silent) window.dispatchEvent(new Event('yecomic:offline'));
         throw error;
       } finally {
         clearTimeout(timer);

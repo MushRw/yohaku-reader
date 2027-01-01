@@ -17,10 +17,10 @@
  */
 
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import type { LocalBook, LocalLibrary } from '@yohaku/source';
+import type { LocalBook, LocalLibrary } from '@yecomic/source';
 import { BRIDGE_KEY, bridgeBase, invokeCommand, isDesktopShell } from './native-bridge';
 
-const ROOT_KEY = 'yohaku.localRoot';
+const ROOT_KEY = 'yecomic.localRoot';
 
 interface AndroidLocalPlugin {
   pickFolder(): Promise<{ path?: string } | void>;
@@ -117,7 +117,7 @@ export async function scanFolder(root: string): Promise<LocalBook[]> {
     androidBase = result && typeof result.base === 'string' ? result.base : '';
     return result && Array.isArray(result.books) ? result.books : [];
   }
-  return invokeCommand<LocalBook[]>('yohaku_local_scan', { root });
+  return invokeCommand<LocalBook[]>('yecomic_local_scan', { root });
 }
 
 export const localLibrary: LocalLibrary = {
@@ -135,6 +135,6 @@ export const localLibrary: LocalLibrary = {
     /* The key is a real check in the Rust handler: a page elsewhere on this
        machine can reach 127.0.0.1, but it cannot know the secret, and the
        handler refuses a path outside the granted folders anyway. */
-    return `${base}/__yohaku/file?k=${BRIDGE_KEY}&path=${encodeURIComponent(path)}`;
+    return `${base}/__yecomic/file?k=${BRIDGE_KEY}&path=${encodeURIComponent(path)}`;
   },
 };

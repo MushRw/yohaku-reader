@@ -12,7 +12,7 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "paths": {
-      "@yohaku/source": ["../source/src/index.ts"]
+      "@yecomic/source": ["../source/src/index.ts"]
     }
   },
   "include": ["src"]

@@ -11,7 +11,7 @@ if (keystorePropertiesFile.exists()) {
 }
 
 android {
-    namespace = "com.yohaku.reader"
+    namespace = "com.yecomic.reader"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         /* Matches `appId` in capacitor.config.json and the app's namespace.
@@ -19,7 +19,7 @@ android {
            would sit on top of one and keep its IndexedDB, but that id
            (`….t6qk2z8.mod`) is one of the things OEM security scanners flag as
            a modified build. Carry-over is not worth the false positive. */
-        applicationId "com.yohaku.reader"
+        applicationId "com.yecomic.reader"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 20261205

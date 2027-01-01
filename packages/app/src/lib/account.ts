@@ -17,12 +17,12 @@
  */
 
 import { useEffect, useSyncExternalStore } from 'react';
-import type { Source, SourceAccount } from '@yohaku/source';
+import type { Source, SourceAccount } from '@yecomic/source';
 import { activeSource } from './active';
 import { navigate } from './router';
 
 /** Best-effort: what the reader typed last, so the form can prefill it. */
-const LAST_USER_KEY = 'yohaku.lastUser';
+const LAST_USER_KEY = 'yecomic.lastUser';
 
 let account: SourceAccount | null = null;
 let loadedFor = '';
@@ -79,7 +79,7 @@ export function forgetAccount(): void {
 
 /* Screens that signed in or out dispatch this; the shelf header and the heart
    on a detail page are components elsewhere and have to be told. */
-window.addEventListener('yohaku:account', () => {
+window.addEventListener('yecomic:account', () => {
   void refreshAccount();
 });
 

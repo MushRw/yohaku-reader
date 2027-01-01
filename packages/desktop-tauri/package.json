@@ -1,8 +1,8 @@
 {
-  "name": "yohaku-tauri",
+  "name": "yecomic-tauri",
   "private": true,
   "version": "1.0.0",
-  "description": "Yohaku desktop shell (Tauri / system WebView2)",
+  "description": "YeComic desktop shell (Tauri / system WebView2)",
   "scripts": {
     "icon": "tauri icon app-icon.png",
     "build": "tauri build",

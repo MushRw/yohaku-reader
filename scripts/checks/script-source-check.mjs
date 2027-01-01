@@ -81,24 +81,24 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const MAIN_JS = `
 ({
   async latest(req) {
-    const res = await yohaku.http('${BASE}/api/feed?page=' + req.index);
+    const res = await yecomic.http('${BASE}/api/feed?page=' + req.index);
     if (res.status !== 200) throw new Error('HTTP ' + res.status);
     const data = JSON.parse(res.body);
     /* Round-trip the crypto bridge: the host's md5 must match the one the
        page computed independently, and base64 must survive a binary char. */
-    yohaku.log('digest ' + yohaku.crypto.md5('demo') + ' b64 ' + yohaku.crypto.base64Encode('A\\u00ffB'));
+    yecomic.log('digest ' + yecomic.crypto.md5('demo') + ' b64 ' + yecomic.crypto.base64Encode('A\\u00ffB'));
     return { items: data.items, next: data.next };
   },
   async album(id) {
-    const res = await yohaku.http('${BASE}/api/album/' + id);
+    const res = await yecomic.http('${BASE}/api/album/' + id);
     return JSON.parse(res.body);
   },
   async chapters(id) {
-    const res = await yohaku.http('${BASE}/api/chapters/' + id);
+    const res = await yecomic.http('${BASE}/api/chapters/' + id);
     return JSON.parse(res.body);
   },
   async pages(id) {
-    const res = await yohaku.http('${BASE}/api/pages/' + id);
+    const res = await yecomic.http('${BASE}/api/pages/' + id);
     const data = JSON.parse(res.body);
     return { payload: { id: id, name: data.name, scramble_id: 0, images: data.images } };
   },
@@ -108,7 +108,7 @@ const MAIN_JS = `
   /* 线路是源自己的事：这两条「线」都在本机服务上，一条正常一条 500，
      正好覆盖设置页要区分的两种情况。 */
   async lines() {
-    const current = yohaku.store.get('line') || 'ok.line';
+    const current = yecomic.store.get('line') || 'ok.line';
     return [
       { host: 'ok.line', label: '快线', current: current === 'ok.line' },
       { host: 'bad.line', label: '五百线', current: current === 'bad.line' },
@@ -121,9 +121,9 @@ const MAIN_JS = `
     ];
     const out = [];
     for (const row of rows) {
-      const started = yohaku.now();
-      const res = await yohaku.http('${BASE}' + row.path);
-      const ms = Math.round(yohaku.now() - started);
+      const started = yecomic.now();
+      const res = await yecomic.http('${BASE}' + row.path);
+      const ms = Math.round(yecomic.now() - started);
       out.push(
         res.status >= 200 && res.status < 300
           ? { host: row.host, ms: ms }
@@ -133,7 +133,7 @@ const MAIN_JS = `
     return out;
   },
   async useLine(host) {
-    yohaku.store.set('line', host);
+    yecomic.store.set('line', host);
   },
 });
 `;
@@ -159,7 +159,7 @@ writeFileSync(PKG_PATH, PACKAGE);
 const EVIL_JS = `
 ({
   async latest() {
-    const res = await yohaku.http('https://example.com/feed');
+    const res = await yecomic.http('https://example.com/feed');
     return { items: JSON.parse(res.body) };
   },
 });
@@ -241,7 +241,7 @@ writeFileSync(
    入口。站点源实现了它们，这里用一个最小的脚本源证明三件事都真的通。 */
 const FEATURE_JS = `
 function followIds() {
-  const raw = yohaku.store.get('follow.ids');
+  const raw = yecomic.store.get('follow.ids');
   if (!raw) return ['cw1'];
   try {
     const parsed = JSON.parse(raw);
@@ -251,7 +251,7 @@ function followIds() {
   }
 }
 function saveFollowIds(ids) {
-  yohaku.store.set('follow.ids', JSON.stringify(ids));
+  yecomic.store.set('follow.ids', JSON.stringify(ids));
 }
 ({
   async latest() {
@@ -582,8 +582,8 @@ await shot('01-settings-imported');
 
 /* --- 切过去（导入本身就切了） ------------------------------------ */
 /* 导入后不切源的话，首页还画着上一个源的内容，看起来就像「导入没生效」。 */
-const switched = await until(`localStorage.getItem('yohaku.activeSource') === 'demo'`, 8000);
-check('导入即切到脚本源', switched, `active=${await ev(`localStorage.getItem('yohaku.activeSource')`)}`);
+const switched = await until(`localStorage.getItem('yecomic.activeSource') === 'demo'`, 8000);
+check('导入即切到脚本源', switched, `active=${await ev(`localStorage.getItem('yecomic.activeSource')`)}`);
 const tabs = await ev(`[...document.querySelectorAll('.nav__label')].map((n) => n.textContent).join(',')`);
 check('导航按 caps 收缩', tabs === '首页,书架,设置', `tabs=${tabs}`);
 
@@ -676,7 +676,7 @@ await send('Page.reload');
 const rebooted = await until(`!!document.querySelector('#root')`, 20000);
 await ev(`location.hash = '#/'`);
 const navBack = await until(`[...document.querySelectorAll('.nav__label')].length === 3`, 15000);
-const activeAfter = await ev(`localStorage.getItem('yohaku.activeSource')`);
+const activeAfter = await ev(`localStorage.getItem('yecomic.activeSource')`);
 const tabsAfter = await ev(`[...document.querySelectorAll('.nav__label')].map((n) => n.textContent).join(',')`);
 check('重启后仍是这个脚本源', rebooted && navBack && activeAfter === 'demo', `active=${activeAfter} tabs=${tabsAfter}`);
 const cardsAfter = await until(`document.querySelectorAll('.grid .card').length > 0`, 15000);
@@ -693,7 +693,7 @@ check('越权包也能导入（manifest 本身合法）', pickedEvil === 'ok', p
 const evilRow = await until(`document.body.textContent.includes('越权源')`, 12000);
 check('越权源出现在列表', evilRow, '');
 
-await until(`localStorage.getItem('yohaku.activeSource') === 'evil'`, 8000);
+await until(`localStorage.getItem('yecomic.activeSource') === 'evil'`, 8000);
 await ev(`location.hash = '#/'`);
 await sleep(2500);
 const failureText = await ev(`
@@ -728,7 +728,7 @@ async function importPackage(path, label) {
 async function switchTo(id, label) {
   await ev(`location.hash = '#/settings'`);
   await until(`document.body.textContent.includes('${label}')`, 12000);
-  if (await ev(`localStorage.getItem('yohaku.activeSource') === '${id}'`)) return true;
+  if (await ev(`localStorage.getItem('yecomic.activeSource') === '${id}'`)) return true;
   await ev(`
     (() => {
       const row = [...document.querySelectorAll('.row')].find((r) => r.textContent.includes('${label}'));
@@ -737,7 +737,7 @@ async function switchTo(id, label) {
       return 'ok';
     })()
   `);
-  return until(`localStorage.getItem('yohaku.activeSource') === '${id}'`, 8000);
+  return until(`localStorage.getItem('yecomic.activeSource') === '${id}'`, 8000);
 }
 
 check('导入「会搜索的源」', (await importPackage(SEARCHY_PATH, '会搜索的源')) === 'ok', '');
@@ -943,13 +943,13 @@ check('账号阅读记录带源进详情', cloudOpened, `hash=${await ev('locati
    清掉本机记录再加载应能从夹子恢复；取消追更后夹子里也消失。 */
 await ev(`location.hash = '#/library/follow'`);
 const cloudFollow = await until(
-  `document.body.textContent.includes('账号里的追更书') && !!JSON.parse(localStorage.getItem('yohaku.follows') || '[]').find((e) => e.id === 'cw1' && e.cloud === true)`,
+  `document.body.textContent.includes('账号里的追更书') && !!JSON.parse(localStorage.getItem('yecomic.follows') || '[]').find((e) => e.id === 'cw1' && e.cloud === true)`,
   15000,
 );
 check(
   '登录态源的追更从账号追更夹补出',
   cloudFollow,
-  `follows=${await ev(`localStorage.getItem('yohaku.follows')`)}`,
+  `follows=${await ev(`localStorage.getItem('yecomic.follows')`)}`,
 );
 await shot('09a-follow-cloud');
 
@@ -970,17 +970,17 @@ check(
 );
 await ev(`document.querySelector('.btn--follow').click()`);
 const cw2Queued = await until(
-  `!!JSON.parse(localStorage.getItem('yohaku.follows') || '[]').find((e) => e.id === 'cw2' && e.cloud === true)`,
+  `!!JSON.parse(localStorage.getItem('yecomic.follows') || '[]').find((e) => e.id === 'cw2' && e.cloud === true)`,
   15000,
 );
 check(
   '点追更把书写进账号追更夹',
   cw2Queued,
-  `follows=${await ev(`localStorage.getItem('yohaku.follows')`)}`,
+  `follows=${await ev(`localStorage.getItem('yecomic.follows')`)}`,
 );
 
 /* 清掉本机追更记录再重载：列表只能来自账号夹。 */
-await ev(`localStorage.removeItem('yohaku.follows'); location.hash = '#/library/follow'`);
+await ev(`localStorage.removeItem('yecomic.follows'); location.hash = '#/library/follow'`);
 await send('Page.reload');
 await until(`!!document.querySelector('.nav')`, 20000);
 const freshFollows = await until(
@@ -990,7 +990,7 @@ const freshFollows = await until(
 check(
   '清掉本机追更记录后重载，账号追更夹恢复列表',
   freshFollows,
-  `follows=${await ev(`localStorage.getItem('yohaku.follows')`)}`,
+  `follows=${await ev(`localStorage.getItem('yecomic.follows')`)}`,
 );
 
 await ev(`
@@ -1014,10 +1014,10 @@ await ev(`
   })()
 `);
 const cw2Gone = await until(
-  `!document.body.textContent.includes('书 cw2') && !JSON.parse(localStorage.getItem('yohaku.follows') || '[]').some((e) => e.id === 'cw2')`,
+  `!document.body.textContent.includes('书 cw2') && !JSON.parse(localStorage.getItem('yecomic.follows') || '[]').some((e) => e.id === 'cw2')`,
   15000,
 );
-check('取消追更后本地行移除', cw2Gone, `follows=${await ev(`localStorage.getItem('yohaku.follows')`)}`);
+check('取消追更后本地行移除', cw2Gone, `follows=${await ev(`localStorage.getItem('yecomic.follows')`)}`);
 
 /* 再重载一次：如果取消没写进账号夹，同步会把 cw2 捡回来。 */
 await send('Page.reload');
@@ -1132,7 +1132,7 @@ const FUTURE_PATH = demoVariant('future.ysrc', {
 });
 await watchToasts();
 await pickPackage(FUTURE_PATH);
-const tooNew = await toastSeen('需要 Yohaku 99.0.0 或更高版本');
+const tooNew = await toastSeen('需要 YeComic 99.0.0 或更高版本');
 check('minApp 高于当前应用时拒绝导入', tooNew, `toasts=${JSON.stringify(await ev(`window.__toasts`))}`);
 check(
   '被拒的包没有出现在列表',

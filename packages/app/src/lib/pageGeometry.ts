@@ -14,7 +14,7 @@
  * open is exact — no reflow at all.
  */
 
-const PREFIX = 'yohaku.pg.';
+const PREFIX = 'yecomic.pg.';
 
 /** What the CDN serves for virtually every page: 836x1200. */
 export const DEFAULT_RATIO = 836 / 1200;

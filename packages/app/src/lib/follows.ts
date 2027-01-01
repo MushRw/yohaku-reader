@@ -21,8 +21,8 @@
  * behaviour carry no `manual` flag and stay local until re-followed by hand.
  */
 
-import { chapterDelta, seriesSnapshot } from '@yohaku/source';
-import { getSource, listSources, type Source, type SourcedSummary } from '@yohaku/source';
+import { chapterDelta, seriesSnapshot } from '@yecomic/source';
+import { getSource, listSources, type Source, type SourcedSummary } from '@yecomic/source';
 import { useEffect, useState } from 'react';
 import { activeSource } from './active';
 import { DEFAULT_SOURCE, storageId } from './keys';
@@ -73,7 +73,7 @@ export interface FollowEntry {
   cloud?: boolean;
 }
 
-const KEY = 'yohaku.follows';
+const KEY = 'yecomic.follows';
 /** A shelf longer than this is a reading list, not a reminder. */
 const MAX = 30;
 /** One check per six hours: chapters do not land faster than that. */
@@ -104,7 +104,7 @@ function persist(list: FollowEntry[]): void {
   } catch {
     /* storage disabled: the list lives for this session, which is enough */
   }
-  window.dispatchEvent(new Event('yohaku:follows'));
+  window.dispatchEvent(new Event('yecomic:follows'));
 }
 
 /**
@@ -563,8 +563,8 @@ export function useFollows(): FollowEntry[] {
        place, so `setList(readFollows())` would hand React the same reference it
        already has and the update would be skipped. */
     const refresh = () => setList([...readFollows()]);
-    window.addEventListener('yohaku:follows', refresh);
-    return () => window.removeEventListener('yohaku:follows', refresh);
+    window.addEventListener('yecomic:follows', refresh);
+    return () => window.removeEventListener('yecomic:follows', refresh);
   }, []);
   return list;
 }
@@ -591,16 +591,16 @@ export function useFollowSync(delayMs = 4000): void {
       });
     };
     const timer = window.setTimeout(run, delayMs);
-    window.addEventListener('yohaku:online', run);
+    window.addEventListener('yecomic:online', run);
     /* Signing in or out changes whose folder the shelf mirrors; the badge must
        not wait for the next launch to notice. */
-    window.addEventListener('yohaku:account', run);
-    window.addEventListener('yohaku:active', run);
+    window.addEventListener('yecomic:account', run);
+    window.addEventListener('yecomic:active', run);
     return () => {
       window.clearTimeout(timer);
-      window.removeEventListener('yohaku:online', run);
-      window.removeEventListener('yohaku:account', run);
-      window.removeEventListener('yohaku:active', run);
+      window.removeEventListener('yecomic:online', run);
+      window.removeEventListener('yecomic:account', run);
+      window.removeEventListener('yecomic:active', run);
     };
   }, [delayMs]);
 }

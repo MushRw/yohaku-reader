@@ -22,7 +22,7 @@ node scripts/pack-source.mjs examples/demo out/demo.ysrc
 打包产物是一个 zip，文件名后缀 `.ysrc`。用 `unzip -l` 能直接看清里面有什么。
 
 `examples/` 下还有 `mangadex/`：接 MangaDex 公开 API 的在线图源，能当真实网络的完整参考
-（分页、搜索、章节、`random`、以及封面走 `yohaku.http({ binary: true })` 转 `data:` URL 的写法）。
+（分页、搜索、章节、`random`、以及封面走 `yecomic.http({ binary: true })` 转 `data:` URL 的写法）。
 
 ## 带秘密的源
 
@@ -30,7 +30,7 @@ node scripts/pack-source.mjs examples/demo out/demo.ysrc
 「模板 + 打包时注入」：提交 `main.js.in`（以及需要白名单时的 `manifest.json.in`），把密钥和
 主机写成占位符，运行时生成的 `main.js` / `manifest.json` 才进包。
 
-JM 站点源就是照这个做的，但它在独立仓库 `MushRw/yohaku-jm` 里（模板 `sources/site/*.in`、
+JM 站点源就是照这个做的，但它在独立仓库 `MushRw/yecomic-jm` 里（模板 `sources/site/*.in`、
 打包脚本与部署档案 `site.ts` 都在那边）；阅读器仓库只保留本文件的公开契约与运行沙箱。
 两个生成物都要进 `.gitignore`——它们是仓库里唯一含密钥和真实主机的文件，那边的 `check-bundle.mjs`
 会反过来扫描 `.in` 模板，模板里出现真实主机就让构建失败。
@@ -75,7 +75,7 @@ JM 站点源就是照这个做的，但它在独立仓库 `MushRw/yohaku-jm` 里
 
 - **更新**：覆盖安装，提示「已从 A 升级到 B」。
 - **相同版本、内容相同**：不重写，提示「已是该版本」。
-- **相同版本、内容不同**：替换并提示「版本号仍是 B，内容已更新」。（`yohaku-jm` 的站点源每次重新打包会把
+- **相同版本、内容不同**：替换并提示「版本号仍是 B，内容已更新」。（`yecomic-jm` 的站点源每次重新打包会把
   内容摘要写进 `version` 的 `+构建` 后缀，例如 `1.0.0+a1b2c3d4`，所以任何模板或部署档案变化
   都会产生新的版本串。）
 - **更旧**：拒绝，提示已安装的版本；要回退得先删掉这个图源。
@@ -95,16 +95,16 @@ JM 站点源就是照这个做的，但它在独立仓库 `MushRw/yohaku-jm` 里
 - **caps 只加不删**：新能力标志默认 `false`；旧 manifest 没声明的能力（如 `lines`、`account`、
   `follows`）在运行时按「不支持」处理（返回空列表或 `UnsupportedSourceError`），不是崩溃。
   旧 App 仍会拒绝它不认识的字段/能力（防拼写错误），所以需要新字段的包要同时写 `minApp`。
-- **`yohaku.*` 只加不改**：`http`、`crypto.*`、`now`、`sleep`、`log`、`store` 的参数与返回形状不变；
+- **`yecomic.*` 只加不改**：`http`、`crypto.*`、`now`、`sleep`、`log`、`store` 的参数与返回形状不变；
   新能力用新方法/新可选字段加，例如要改变语义就加 `http2` 或选项，绝不原地改旧方法。
-  脚本侧不要假设新方法一定存在，用 `typeof yohaku.foo === 'function'` 探测。
+  脚本侧不要假设新方法一定存在，用 `typeof yecomic.foo === 'function'` 探测。
 - **图源方法契约只加不改**：`latest`/`search`/`popular`/`album`/`chapters`/`pages`/`cover` 等
   方法名与返回字段不变；新增可选方法由声明了对应 `caps` 的包提供，旧包没实现的方法由
   `ScriptSource` 统一降级（`lines()` 返回 `[]`、其它能力抛 `UnsupportedSourceError`）。
 - **破坏性改动只能进 `format: 2`**：删字段/改返回形状/改白名单语义都必须升格式，并让 App
   同时认新格式与 format 1 的读取器；不要在 format 1 里悄悄改变行为。
 - **回归闸门**：`packages/source/test/compat.test.mjs` 用冻结的真实旧包（`fixtures/legacy-v1-0.9.0.ysrc.b64`）
-  验证「旧 manifest 解析 → 旧包读取 → 旧方法 + 旧 `yohaku.*` 运行 → 未声明新能力安全降级」。
+  验证「旧 manifest 解析 → 旧包读取 → 旧方法 + 旧 `yecomic.*` 运行 → 未声明新能力安全降级」。
   以后每个兼容性修复/新格式都新增一份冻结样本，**不要改旧样本**。`npm test` 必跑（CI `test.yml`）。
 
 ### caps
@@ -147,14 +147,14 @@ ES module 的解析器只会多一个可以出错的入口，而这里唯一要�
 
 | API | 说明 |
 |---|---|
-| `yohaku.http(url, { method, headers, body, form, binary })` | 返回 `{ status, headers, body }`；`form` 是对象，由宿主按 `multipart/form-data` 发出（登录、收藏这类写接口要的就是它）；`binary: true` 时 `body` 是 base64。只能访问 `hosts` 里的主机 |
-| `yohaku.store.get(key)` / `set(key, value)` / `delete(key)` | 这个图源自己的字符串键值盒子，持久保存。会话、上次选的文件夹之类只有源自己该读的东西放这里——应用读不到 |
-| `yohaku.crypto.md5(s)` | 十六进制 md5 |
-| `yohaku.crypto.aesEcbDecrypt(base64, key)` | AES-ECB 解密，返回 UTF-8 字符串 |
-| `yohaku.crypto.base64Decode(s)` / `base64Encode(s)` | 二进制串（一个字符一个字节）与 base64 互转 |
-| `yohaku.now()` | 毫秒时间戳 |
-| `yohaku.sleep(ms)` | 定时，可以 `await` |
-| `yohaku.log(...)` | 写进这个源的诊断日志 |
+| `yecomic.http(url, { method, headers, body, form, binary })` | 返回 `{ status, headers, body }`；`form` 是对象，由宿主按 `multipart/form-data` 发出（登录、收藏这类写接口要的就是它）；`binary: true` 时 `body` 是 base64。只能访问 `hosts` 里的主机 |
+| `yecomic.store.get(key)` / `set(key, value)` / `delete(key)` | 这个图源自己的字符串键值盒子，持久保存。会话、上次选的文件夹之类只有源自己该读的东西放这里——应用读不到 |
+| `yecomic.crypto.md5(s)` | 十六进制 md5 |
+| `yecomic.crypto.aesEcbDecrypt(base64, key)` | AES-ECB 解密，返回 UTF-8 字符串 |
+| `yecomic.crypto.base64Decode(s)` / `base64Encode(s)` | 二进制串（一个字符一个字节）与 base64 互转 |
+| `yecomic.now()` | 毫秒时间戳 |
+| `yecomic.sleep(ms)` | 定时，可以 `await` |
+| `yecomic.log(...)` | 写进这个源的诊断日志 |
 
 参数和返回值都经过 JSON，所以只能传纯数据。
 
@@ -201,7 +201,7 @@ unfollow(albumId)              -> undefined                  // 幂等：移出�
 ```
 
 `signIn` 抛出的错误会被原样显示给用户，所以抛服务器自己的话（「无效的用户名和
-/或密码!」）比「登录失败」有用。凭证存在 `yohaku.store` 里，之后自己带在请求头
+/或密码!」）比「登录失败」有用。凭证存在 `yecomic.store` 里，之后自己带在请求头
 上；应用既不读也不转交它们。
 
 `toggleFavorite` 返回 `added: null` 表示服务器没说清是加还是取消——界面会照实

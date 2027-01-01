@@ -14,7 +14,7 @@
  * and only the sources added later are namespaced.
  */
 
-import { srcKey } from '@yohaku/source';
+import { srcKey } from '@yecomic/source';
 
 /** The source whose keys predate this layer. Never prefix its keys. */
 export const DEFAULT_SOURCE = 'site';
@@ -31,9 +31,9 @@ export function storageId(source: string | undefined, id: string | number): stri
   return named === DEFAULT_SOURCE ? String(id) : srcKey(named, id);
 }
 
-/** `yohaku.progress.<scoped chapter id>` — what the reader resumes from. */
+/** `yecomic.progress.<scoped chapter id>` — what the reader resumes from. */
 export function progressKey(source: string | undefined, chapterId: string): string {
-  return `yohaku.progress.${storageId(source, chapterId)}`;
+  return `yecomic.progress.${storageId(source, chapterId)}`;
 }
 
 /**

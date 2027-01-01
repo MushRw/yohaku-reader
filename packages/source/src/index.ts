@@ -1,5 +1,5 @@
 /**
- * @yohaku/source — the backend contract the app talks to.
+ * @yecomic/source — the backend contract the app talks to.
  *
  * One package, four layers: the contract (this directory), the registry and
  * key format every store depends on, and providers. Providers stay inside the

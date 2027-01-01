@@ -9,8 +9,8 @@
  */
 
 import { useMemo, useRef } from 'react';
-import { getSource, type Source } from '@yohaku/source';
-import type { ComicSummary } from '@yohaku/source';
+import { getSource, type Source } from '@yecomic/source';
+import type { ComicSummary } from '@yecomic/source';
 import { ComicCard, GridSkeleton, Icon, ListFoot, StateView } from '../components/ui';
 import { usePagedList } from '../lib/usePagedList';
 import { useSentinel } from '../lib/useSentinel';

@@ -9,8 +9,8 @@
  * say about themselves.
  */
 
-import type { ComicSummary } from '@yohaku/source';
-import { getSource, type Source, type SourceCaps } from '@yohaku/source';
+import type { ComicSummary } from '@yecomic/source';
+import { getSource, type Source, type SourceCaps } from '@yecomic/source';
 import { useCallback, useEffect, useState } from 'react';
 import { activeSource } from './active';
 import { imageCandidates } from './imageMirrors';

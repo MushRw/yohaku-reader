@@ -261,7 +261,7 @@ try {
   );
   server = spawn(process.platform === 'win32' ? 'cmd.exe' : 'npm', [
     ...(process.platform === 'win32' ? ['/c'] : []),
-    'npm run dev -w @yohaku/app -- --port',
+    'npm run dev -w @yecomic/app -- --port',
     String(DEV_PORT),
     '--strictPort',
   ], { cwd: ROOT, stdio: ['ignore', 'ignore', 'pipe'] });
@@ -475,10 +475,10 @@ try {
       db.close();
       /* A second library, and it is the active one. */
       localStorage.setItem(
-        'yohaku.sources',
+        'yecomic.sources',
         JSON.stringify([{ id: 'alpha', kind: 'opds', name: '另一家书库', url: 'http://127.0.0.1:1/opds' }]),
       );
-      localStorage.setItem('yohaku.activeSource', 'alpha');
+      localStorage.setItem('yecomic.activeSource', 'alpha');
       return true;
     })()
   `;
@@ -522,7 +522,7 @@ try {
   await sleep(2500);
   const jumped = await client.send('Runtime.evaluate', {
     expression:
-      "JSON.stringify({ hash: location.hash, pages: document.querySelectorAll('.reader__page').length, active: localStorage.getItem('yohaku.activeSource') })",
+      "JSON.stringify({ hash: location.hash, pages: document.querySelectorAll('.reader__page').length, active: localStorage.getItem('yecomic.activeSource') })",
     returnByValue: true,
   });
   const jump = JSON.parse(jumped.result?.value ?? '{}');

@@ -1,6 +1,6 @@
-# Yohaku 交接文档
+# YeComic 交接文档
 
-> 更新：2026-12-26，JM 图源已拆到独立仓库 `MushRw/yohaku-jm`。写给接手的开发者，或者下一个 agent。
+> 更新：2026-12-26，JM 图源已拆到独立仓库 `MushRw/yecomic-jm`。写给接手的开发者，或者下一个 agent。
 >
 > 用户视角看 [README.md](README.md)；写图源看 [SOURCE-FORMAT.md](SOURCE-FORMAT.md)。
 > 本文是**仓库内部**的地图：为什么这样分层、哪些地方改错会静默坏、现在缺什么。
@@ -9,9 +9,9 @@
 
 ## 0. 一分钟版本
 
-Yohaku（余白）是一个自带离线能力的漫画阅读器。它**不绑定站点**：安装包里没有站点代码，
+YeComic 是一个自带离线能力的漫画阅读器。它**不绑定站点**：安装包里没有站点代码，
 站点只是用户可以导入的一份 `.ysrc`（或者一个 OPDS 地址，或者桌面上的一个文件夹）。
-JM 图源（协议、签名、模板、打包与发布）在独立仓库 `MushRw/yohaku-jm`，阅读器只认 `.ysrc` 契约。
+JM 图源（协议、签名、模板、打包与发布）在独立仓库 `MushRw/yecomic-jm`，阅读器只认 `.ysrc` 契约。
 
 现在能做的事：
 
@@ -24,7 +24,7 @@ JM 图源（协议、签名、模板、打包与发布）在独立仓库 `MushRw
 三条贯穿全仓库的约束：
 
 1. **阅读器仓库里不能有站点身份**（主机、盐、客户端版本）。它们连同站点源码全部在
-   `MushRw/yohaku-jm`，那边自己用 `site.ts` + `SITE_PROFILE_B64` 渲染模板。本仓库只保留
+   `MushRw/yecomic-jm`，那边自己用 `site.ts` + `SITE_PROFILE_B64` 渲染模板。本仓库只保留
    `.ysrc` 的运行沙箱与公开契约 `SOURCE-FORMAT.md`，新增代码不得引入任何站点主机或盐。
 2. **id 只在源内唯一**。存储键、路由、封面、离线库、追更都必须带源，漏一处就是静默串号。
 3. **能力由 `caps` 声明**，UI 只能看 `caps` 决定入口，不能靠“调用一下试试”。
@@ -35,8 +35,8 @@ JM 图源（协议、签名、模板、打包与发布）在独立仓库 `MushRw
 
 ```
 packages/
-  source/         @yohaku/source  图源契约、模型类型 + 三个 provider + zip 读取 + 脚本宿主协议
-  app/            @yohaku/app     React SPA（Vite），存储/离线/路由/UI 全在这里
+  source/         @yecomic/source  图源契约、模型类型 + 三个 provider + zip 读取 + 脚本宿主协议
+  app/            @yecomic/app     React SPA（Vite），存储/离线/路由/UI 全在这里
   desktop-tauri/  Tauri 2 壳：loopback HTTP 桥、本地文件夹/压缩包扫描、窗口
 examples/demo/    可以导入的最小脚本源
 cloudflare/       可选的 CF Workers 部署：同源 `/api/*` 账号 + D1 按用户存 `.ysrc`（元数据 + 字节），静态资源伺服 app/dist
@@ -46,11 +46,11 @@ scripts/          打包、版本同步、端到端检查
 
 每个包的职责边界：
 
-- **`@yohaku/source` 是唯一共享包，且不认识 React**。它定义 `Source` 契约、通用模型
+- **`@yecomic/source` 是唯一共享包，且不认识 React**。它定义 `Source` 契约、通用模型
   （`model.ts`：`ComicSummary`/`AlbumDetail`/`ReadPayload` 等）、三个 provider、`.ysrc` 读包与校验、
   以及通用工具（`scramble.ts`/`search.ts`/`series.ts`/`author.ts`/`crypto.ts`）。
 - **`app` 不认识具体站点**。它只通过 `activeSource()` 拿一个 `Source`，然后问列表/详情/章节/页。
-- **JM 站点协议不在本仓库**：`MushRw/yohaku-jm` 自带 `@yohaku/site`、模板、打包与发布。
+- **JM 站点协议不在本仓库**：`MushRw/yecomic-jm` 自带 `@yecomic/site`、模板、打包与发布。
 
 ---
 
@@ -68,7 +68,7 @@ scripts/          打包、版本同步、端到端检查
   旧页面带着缓存和 in-flight 请求一起消失。
 - 阅读器先查 IndexedDB（完整或半截下载），再查内存 payload 缓存，最后才走 `pages()`。
 - 图片字节：浏览器走 `fetch`（受 CORS 限制），Android 走 `CapacitorHttp`，桌面走 Tauri
-  的 loopback 桥（`/__yohaku/fetch`，另一个请求路径是 IPC `yohaku_http`）。
+  的 loopback 桥（`/__yecomic/fetch`，另一个请求路径是 IPC `yecomic_http`）。
 
 ---
 
@@ -99,7 +99,7 @@ scripts/          打包、版本同步、端到端检查
 
 - 包是一个 zip（只存不压），后缀 `.ysrc`；`manifest.json` + `main.js`（+ 可选 icon/README）。
 - `manifest.hosts` 是**网络白名单**；请求白名单外的主机会在宿主侧直接报错，不会发出去。
-- 脚本里的 `yohaku.store` 是**这个源私有的** localStorage 盒子（`yohaku.source.<id>.store`），
+- 脚本里的 `yecomic.store` 是**这个源私有的** localStorage 盒子（`yecomic.source.<id>.store`），
   应用读不到，所以账号会话不会串源。
 - `main.js` 最后一行必须是**对象表达式**，不是 `module.exports`。
 - 未知 manifest 字段会被拒绝（拼写错误应该报错，而不是“装上了但永远请求不到”）。
@@ -107,7 +107,7 @@ scripts/          打包、版本同步、端到端检查
 ### 3.3 站点源在独立仓库
 
 站点图源（协议、签名、`main.js.in`/`manifest.json.in` 模板、`site.ts` 档案、打包脚本、
-`site-source.yml` 发布工作流与脚本源测试）全部在 `MushRw/yohaku-jm`。它产出 `yohaku-site.ysrc`，
+`site-source.yml` 发布工作流与脚本源测试）全部在 `MushRw/yecomic-jm`。它产出 `yecomic-site.ysrc`，
 阅读器这边只负责导入并把它放进 QuickJS 沙箱跑。改 `.ysrc` 契约时两个仓库要同步：
 契约文档是 [SOURCE-FORMAT.md](SOURCE-FORMAT.md)，本仓库的 `packages/source` 是沙箱实现。
 
@@ -121,16 +121,16 @@ scripts/          打包、版本同步、端到端检查
 
 | 键 | 内容 |
 |---|---|
-| `yohaku.activeSource` | 当前选中源 id |
-| `yohaku.disabledSources` | 停用源黑名单（JSON 数组），没有 per-source 开关，避免迁移 |
-| `yohaku.sources` | OPDS 源列表（id/name/url/凭据） |
-| `yohaku.prefs` | 阅读偏好、缓存上限、主题等 |
-| `yohaku.recent` | 本机阅读历史，每条带 `source` |
-| `yohaku.follows` | 追更列表，每条带 `source` |
-| `yohaku.progress.<scoped id>` | 章节读到哪里 |
-| `yohaku.source.<id>.store` | 脚本源私有键值盒 |
-| `yohaku.localRoot` | 桌面文件夹源的根目录 |
-| `yohaku.search.history` / `yohaku.theme` / `yohaku.lastUser` | 搜索历史、主题、上次账号名 |
+| `yecomic.activeSource` | 当前选中源 id |
+| `yecomic.disabledSources` | 停用源黑名单（JSON 数组），没有 per-source 开关，避免迁移 |
+| `yecomic.sources` | OPDS 源列表（id/name/url/凭据） |
+| `yecomic.prefs` | 阅读偏好、缓存上限、主题等 |
+| `yecomic.recent` | 本机阅读历史，每条带 `source` |
+| `yecomic.follows` | 追更列表，每条带 `source` |
+| `yecomic.progress.<scoped id>` | 章节读到哪里 |
+| `yecomic.source.<id>.store` | 脚本源私有键值盒 |
+| `yecomic.localRoot` | 桌面文件夹源的根目录 |
+| `yecomic.search.history` / `yecomic.theme` / `yecomic.lastUser` | 搜索历史、主题、上次账号名 |
 
 `storageId(source, id)` 的规则（`lib/keys.ts`）：
 
@@ -183,14 +183,14 @@ scripts/          打包、版本同步、端到端检查
 
 | 东西 | 值 |
 |---|---|
-| 产品名 | Yohaku（余白） |
-| npm scope | `@yohaku/source`、`@yohaku/app`（`@yohaku/site` 在 `yohaku-jm`） |
+| 产品名 | YeComic |
+| npm scope | `@yecomic/source`、`@yecomic/app`（`@yecomic/site` 在 `yecomic-jm`） |
 | 包目录 | `packages/source`、`packages/app` |
-| Android | `com.yohaku.reader`，Java 路径 `com/yohaku/reader` |
-| Tauri | `com.yohaku.desktop`，产物 `Yohaku.exe` / `Yohaku-windows-setup.exe` / `Yohaku-linux-*` / `Yohaku-android.apk` |
-| 存储 | `yohaku.*`；IDB `yohaku-offline` / `yohaku-sources` |
-| 原生桥 | loopback `/__yohaku/*`；IPC 命令 `yohaku_http` / `yohaku_log` / `yohaku_local_*` |
-| 脚本源 | 扩展名 `.ysrc`，guest 全局 `yohaku` |
+| Android | `com.yecomic.reader`，Java 路径 `com/yecomic/reader` |
+| Tauri | `com.yecomic.desktop`，产物 `YeComic.exe` / `YeComic-windows-setup.exe` / `YeComic-linux-*` / `YeComic-android.apk` |
+| 存储 | `yecomic.*`；IDB `yohaku-offline` / `yohaku-sources` |
+| 原生桥 | loopback `/__yecomic/*`；IPC 命令 `yecomic_http` / `yecomic_log` / `yecomic_local_*` |
+| 脚本源 | 扩展名 `.ysrc`，guest 全局 `yecomic`（旧名 `yohaku` 保留为同一对象的别名） |
 
 自查：
 
@@ -239,7 +239,7 @@ npm run version:check       # CI 用它查漂移
 
 1. `npm run build`
 2. `npx tsc --noEmit -p packages/app/tsconfig.json`
-3. `npm test`（全部通过；站点脚本测试在 `yohaku-jm`）
+3. `npm test`（全部通过；站点脚本测试在 `yecomic-jm`）
 
 改到 UI/缓存/路由/离线时，再加：
 
@@ -284,25 +284,25 @@ node scripts/checks/run.mjs --files=follows,download
 
 | workflow | 触发 | 产物 |
 |---|---|---|
-| `android.yml` | push main / 手动 | `Yohaku-android.apk`（签名并校验证书指纹） |
+| `android.yml` | push main / 手动 | `YeComic-android.apk`（签名并校验证书指纹） |
 | `linux.yml` | push main（路径过滤）/ 手动 | `.deb` + `.AppImage` + tar.gz |
 | `windows-tauri.yml` | push main（路径过滤）/ 手动 | NSIS 安装包 + 便携 exe |
 | `ios.yml` | push main（路径过滤）/ 手动 | 仅未签名的 iOS 模拟器构建（验证工程，不发布资产） |
-| `sync-public.yml` | push main / 手动 | 公开镜像 `MushRw/yohaku-reader`（推前跑泄漏闸门） |
+| `sync-public.yml` | push main / 手动 | 公开镜像 `MushRw/yecomic`（推前跑泄漏闸门） |
 | `audit-public.yml` | 每日 / 镜像完成后 / 手动 | 复查公开镜像全历史与 main 同步状态 |
 | `public-release.yml` | 构建完成后 / 手动 | 把客户端安装包白名单同步到公开库 `builds` release |
 | `test.yml` | push main / 手动 | 构建 + `npm test`（含旧 `.ysrc` 兼容回归） |
 
 - 全部发布到同一个 prerelease `builds`，每次 `--clobber` 覆盖，不累积。
-- **`.ysrc` 的打包与发布已迁到 `MushRw/yohaku-jm`**（`site-source.yml`、`SITE_PROFILE_B64`、模板行尾的
-  `.gitattributes` 都在那边）。本仓库的 release 里不再有 `yohaku-site.ysrc`。
+- **`.ysrc` 的打包与发布已迁到 `MushRw/yecomic-jm`**（`site-source.yml`、`SITE_PROFILE_B64`、模板行尾的
+  `.gitattributes` 都在那边）。本仓库的 release 里不再有 `yecomic-site.ysrc`。
 - Secrets：`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`（发布签名）。
   缺任何一个，签名步骤会直接失败。
 - Android 证书指纹钉在 `android.yml`：`338da470…125d98`。换 keystore 必须同一个提交改这里，
   否则签完名才被拦。keystore 本体在 `packages/app/android/keystore/`（gitignored）。
 - `test.yml` 在 Linux 上跑构建 + `npm test`（含旧 `.ysrc` 兼容样本 `packages/source/test/compat.test.mjs`）；
   `npm run check` 需要 Windows + 无头 Edge，仍在本地或单独触发。
-- `check-bundle.mjs` 与站点模板一起迁到了 `yohaku-jm`；本仓库不再有站点身份可查。
+- `check-bundle.mjs` 与站点模板一起迁到了 `yecomic-jm`；本仓库不再有站点身份可查。
 
 ---
 
@@ -371,7 +371,7 @@ npm run dev
 
 需要向交付方要的东西：
 
-- `MushRw/yohaku-jm` 仓库的访问权限（JM 图源打包与发布在那边；`SITE_PROFILE_B64` 也在那边）。
+- `MushRw/yecomic-jm` 仓库的访问权限（JM 图源打包与发布在那边；`SITE_PROFILE_B64` 也在那边）。
 - Android keystore 的密码（`keystore.properties`），以及确认 GitHub secrets 与之一致。
 - GitHub 仓库写权限（CI 往 `builds` release 上传产物）。
 

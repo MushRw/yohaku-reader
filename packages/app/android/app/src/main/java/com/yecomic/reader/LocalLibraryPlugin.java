@@ -1,4 +1,4 @@
-package com.yohaku.reader;
+package com.yecomic.reader;
 
 import android.app.Activity;
 import android.content.ContentResolver;
@@ -42,7 +42,7 @@ import java.util.UUID;
  *    restarts; `scan()` walks it with DocumentFile and returns the same
  *    `LocalBook` shape the Rust command returns (relative ids, sorted pages);
  *  - page bytes are served through the WebView's own request interception at
- *    `https://localhost/__yohaku/local/<token>/<relative path>`. That is the
+ *    `https://localhost/__yecomic/local/<token>/<relative path>`. That is the
  *    app origin, so images stay same-origin with the page — no mixed content
  *    flag, no extra port, and only paths recorded by the last scan are
  *    readable (plus a per-process token).
@@ -53,9 +53,9 @@ import java.util.UUID;
 @CapacitorPlugin(name = "LocalLibrary")
 public class LocalLibraryPlugin extends Plugin {
 
-    private static final String PREFS = "yohaku_local";
+    private static final String PREFS = "yecomic_local";
     private static final String KEY_ROOT = "root";
-    private static final String LOCAL_PREFIX = "/__yohaku/local/";
+    private static final String LOCAL_PREFIX = "/__yecomic/local/";
     private static final Set<String> IMAGE_EXTS = new HashSet<>(
         Arrays.asList("jpg", "jpeg", "png", "webp", "avif", "gif", "bmp", "jxl", "heic")
     );

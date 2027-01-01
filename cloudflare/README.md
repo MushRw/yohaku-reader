@@ -6,7 +6,7 @@ API 请求也由浏览器直接发（上游允许跨域）；Worker 只处理账
 以及 `/api/relay/mangadex/*`。
 
 中继是给 `examples/mangadex` 这类「上游按 User-Agent 弹人机校验」的源用的：纯浏览器改不了
-`User-Agent`，直连会被 Cloudflare 换成人机校验页；这条路由在服务端带 `Yohaku/1.0` 的 UA 去取
+`User-Agent`，直连会被 Cloudflare 换成人机校验页；这条路由在服务端带 `YeComic/1.0` 的 UA 去取
 `api.mangadex.org` / `uploads.mangadex.org`，只放行 GET/HEAD 和这两个固定上游（不是开放代理），
 响应带 `access-control-allow-origin: *` 供本地 `npm run dev` 跨源使用。桌面/安卓的原生桥不经过它。
 
@@ -41,7 +41,7 @@ npx wrangler deploy -c wrangler.jsonc
 `wrangler.jsonc` 里的 `assets.directory` 指向 `../packages/app/dist`，`run_worker_first` 只拦
 `/api/*`，其余路径作为静态文件返回；应用用 hash 路由，不需要服务端 rewrite。
 
-入口用自己 zone 下的自定义域名：`routes` 里写 `{ "pattern": "yohaku.<你的域名>", "custom_domain": true }`，
+入口用自己 zone 下的自定义域名：`routes` 里写 `{ "pattern": "yecomic.<你的域名>", "custom_domain": true }`，
 部署时 Cloudflare 会自动建 DNS 记录并签发证书；`workers_dev` 显式为 `false`（国内访问
 `*.workers.dev` 被污染）。换域名只改这一条再 `wrangler deploy`。
 

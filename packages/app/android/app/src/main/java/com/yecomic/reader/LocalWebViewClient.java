@@ -1,4 +1,4 @@
-package com.yohaku.reader;
+package com.yecomic.reader;
 
 import android.net.Uri;
 import android.webkit.WebResourceRequest;
@@ -10,7 +10,7 @@ import com.getcapacitor.BridgeWebViewClient;
 /**
  * Serves the Android local library's page bytes at the app origin.
  *
- * Only the `/__yohaku/local/` prefix is claimed; every other request — app
+ * Only the `/__yecomic/local/` prefix is claimed; every other request — app
  * assets, CapacitorHttp's proxy, the dev server — still goes through
  * Capacitor's original handler unchanged.
  */

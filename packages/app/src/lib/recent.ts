@@ -33,7 +33,7 @@ export interface RecentEntry {
   at: number;
 }
 
-const KEY = 'yohaku.recent';
+const KEY = 'yecomic.recent';
 const MAX = 30;
 
 /*
@@ -100,7 +100,7 @@ export function albumProgress(
 /**
  * Drop a single entry.
  *
- * `yohaku.progress.<chapter>` is deliberately left alone: that is what the reader
+ * `yecomic.progress.<chapter>` is deliberately left alone: that is what the reader
  * resumes from and what the chapter list marks as read. Removing the shelf row
  * only forgets the shortcut, so a mistaken tap costs nothing but a reopen.
  */

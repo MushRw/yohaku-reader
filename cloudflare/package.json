@@ -1,5 +1,5 @@
 {
-  "name": "@yohaku/cloudflare",
+  "name": "@yecomic/cloudflare",
   "private": true,
   "type": "module",
   "scripts": {

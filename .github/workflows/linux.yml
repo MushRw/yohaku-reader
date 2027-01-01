@@ -4,8 +4,8 @@ name: Build Linux
 # system WebKitGTK instead of bundling a browser.
 #
 # Outputs two things:
-#   - Yohaku_*.deb      : Debian/Ubuntu package, installs dependencies itself
-#   - Yohaku_*.AppImage : single portable file, runs on any recent distro
+#   - YeComic_*.deb      : Debian/Ubuntu package, installs dependencies itself
+#   - YeComic_*.AppImage : single portable file, runs on any recent distro
 #
 # Pinned to ubuntu-22.04 on purpose: the binary links against the glibc of the
 # machine that builds it, and 22.04 (glibc 2.35) still runs on anything from
@@ -112,7 +112,7 @@ jobs:
       - name: Report sizes
         run: |
           target="packages/desktop-tauri/src-tauri/target/release"
-          ls -lh "$target/yohaku"
+          ls -lh "$target/yecomic"
           find "$target/bundle" -name '*.deb' -o -name '*.AppImage' | while read -r f; do
             printf '%-56s %8s\n' "$(basename "$f")" "$(du -h "$f" | cut -f1)"
           done
@@ -125,15 +125,15 @@ jobs:
       - name: Package portable tarball
         run: |
           target="packages/desktop-tauri/src-tauri/target/release"
-          name="Yohaku-${GITHUB_SHA::7}-linux-x86_64"
+          name="YeComic-${GITHUB_SHA::7}-linux-x86_64"
           mkdir -p "packages/desktop-tauri/$name"
-          cp "$target/yohaku" "packages/desktop-tauri/$name/"
+          cp "$target/yecomic" "packages/desktop-tauri/$name/"
           cp packages/desktop-tauri/app-icon.png "packages/desktop-tauri/$name/icon.png"
           # Built with echo rather than a heredoc: the heredoc body would have
           # to be indented to stay inside this YAML block scalar, and that
           # indentation would end up in the file it writes.
           {
-            echo 'Yohaku (Linux, x86_64)'
+            echo 'YeComic (Linux, x86_64)'
             echo
             echo 'Runs with the WebKitGTK your distribution already provides:'
             echo
@@ -141,7 +141,7 @@ jobs:
             echo '  Fedora        : sudo dnf install webkit2gtk4.1'
             echo '  Arch          : sudo pacman -S webkit2gtk-4.1'
             echo
-            echo 'Then: chmod +x yohaku && ./yohaku'
+            echo 'Then: chmod +x yecomic && ./yecomic'
             echo
             echo 'Prefer a package? Use the .deb from the same build, or the'
             echo '.AppImage, which carries its own WebKit and needs nothing'
@@ -172,7 +172,7 @@ jobs:
 
           # A package with no menu entry or no icon is installed but unreachable,
           # which is worse than one that does not build.
-          test -x "$root/usr/bin/yohaku" || { echo "missing /usr/bin/yohaku"; exit 1; }
+          test -x "$root/usr/bin/yecomic" || { echo "missing /usr/bin/yecomic"; exit 1; }
           test -n "$(find "$root/usr/share/applications" -name '*.desktop')" \
             || { echo "missing desktop entry"; exit 1; }
           icon=$(find "$root/usr/share/icons/hicolor" -name '*.png' | head -1)
@@ -215,7 +215,7 @@ jobs:
           app_pid=$!
           ok=0
           for _ in $(seq 1 20); do
-            if curl -fsS "http://127.0.0.1:47653/__yohaku/ping?k=yohaku-6f3a91c2" | grep -q '"ok":true'; then
+            if curl -fsS "http://127.0.0.1:47653/__yecomic/ping?k=yecomic-6f3a91c2" | grep -q '"ok":true'; then
               ok=1
               break
             fi
@@ -224,7 +224,7 @@ jobs:
           kill "$app_pid" 2>/dev/null || true
           if [ "$ok" != 1 ]; then
             echo "loopback bridge never came up"
-            cat "${XDG_STATE_HOME:-$HOME/.local/state}/com.yohaku.desktop/net.log" 2>/dev/null || true
+            cat "${XDG_STATE_HOME:-$HOME/.local/state}/com.yecomic.desktop/net.log" 2>/dev/null || true
             sudo dpkg -r "$pkg" || true
             exit 1
           fi
@@ -241,10 +241,10 @@ jobs:
           mkdir -p "$out"
           # Fixed asset names: the version lives inside the file, not in the
           # file name, so a push overwrites rather than adding a second copy.
-          cp "$target"/bundle/deb/*.deb "$out/Yohaku-linux.deb"
-          cp "$target"/bundle/appimage/*.AppImage "$out/Yohaku-linux.AppImage"
-          cp "$GITHUB_WORKSPACE"/packages/desktop-tauri/Yohaku-*-linux-x86_64.tar.gz \
-            "$out/Yohaku-linux-x86_64.tar.gz"
+          cp "$target"/bundle/deb/*.deb "$out/YeComic-linux.deb"
+          cp "$target"/bundle/appimage/*.AppImage "$out/YeComic-linux.AppImage"
+          cp "$GITHUB_WORKSPACE"/packages/desktop-tauri/YeComic-*-linux-x86_64.tar.gz \
+            "$out/YeComic-linux-x86_64.tar.gz"
           # Release assets sit outside the Actions storage allowance, unlike
           # artifacts, which shared a 500 MB pool with Packages and are metered
           # in GB-hours per billing period — deleting them does not hand the

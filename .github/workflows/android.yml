@@ -67,6 +67,8 @@ jobs:
           {
             echo 'storeFile=keystore/release.keystore'
             echo "storePassword=$KEYSTORE_PASSWORD"
+            # The release keystore was created with this alias; it is not a
+            # brand string and must not move without a new signing key.
             echo 'keyAlias=yohaku'
             echo "keyPassword=$KEYSTORE_PASSWORD"
           } > packages/app/android/keystore.properties
@@ -148,7 +150,7 @@ jobs:
           out="$RUNNER_TEMP/dist"
           mkdir -p "$out"
           cp "$GITHUB_WORKSPACE"/packages/app/android/app/build/outputs/apk/release/*.apk \
-            "$out/Yohaku-android.apk"
+            "$out/YeComic-android.apk"
           # Release assets are not part of the Actions storage allowance the way
           # artifacts are, and they can be overwritten in place: one release
           # holds the newest package of every platform, so nothing accumulates.
@@ -158,4 +160,4 @@ jobs:
               --notes "Newest package per platform. Overwritten on every push to main." \
               --target main >/dev/null ||
             true
-          gh release upload builds "$out/Yohaku-android.apk" --clobber
+          gh release upload builds "$out/YeComic-android.apk" --clobber

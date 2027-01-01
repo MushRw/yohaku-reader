@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { AlbumDetail, ComicSummary, SearchOrder } from '@yohaku/source';
-import { splitTerms } from '@yohaku/source';
+import type { AlbumDetail, ComicSummary, SearchOrder } from '@yecomic/source';
+import { splitTerms } from '@yecomic/source';
 import { useApp } from '../lib/store';
 import { activeSource } from '../lib/active';
 import { coverFor } from '../lib/source';
@@ -77,7 +77,7 @@ let lastQuery = '';
  * personal as the reading list. Capped at eight so the row stays one or two
  * lines; a repeat moves the entry to the front instead of duplicating it.
  */
-const HISTORY_KEY = 'yohaku.search.history';
+const HISTORY_KEY = 'yecomic.search.history';
 const HISTORY_MAX = 8;
 
 function readHistory(): string[] {

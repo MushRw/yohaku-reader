@@ -15,7 +15,7 @@ import {
   type SourceAccount,
   type SourceLine,
   type SourceLineProbe,
-} from '@yohaku/source';
+} from '@yecomic/source';
 import { Icon, StateView } from '../components/ui';
 import { useApp } from '../lib/store';
 import { goBack, navigate } from '../lib/router';
@@ -297,7 +297,7 @@ function AccountSettings({ source }: { source: Source }) {
       const account = await signIn(source, username.trim(), password);
       setPassword('');
       setUser(account);
-      window.dispatchEvent(new Event('yohaku:account'));
+      window.dispatchEvent(new Event('yecomic:account'));
       toast(`已登录 ${displayName(account)}`);
     } catch (e) {
       /* The source's own wording: "无效的用户名和/或密码!" is more use than
@@ -314,7 +314,7 @@ function AccountSettings({ source }: { source: Source }) {
     try {
       await signOut(source);
       setUser(null);
-      window.dispatchEvent(new Event('yohaku:account'));
+      window.dispatchEvent(new Event('yecomic:account'));
       toast('已退出登录');
     } finally {
       setBusy(false);
@@ -455,7 +455,7 @@ function LocalFolderSettings() {
       setStats(countStats(books));
       /* The home feed caches its first page; a new shelf has to invalidate
          that or the user lands back on the old (or empty) grid. */
-      window.dispatchEvent(new Event('yohaku:sources'));
+      window.dispatchEvent(new Event('yecomic:sources'));
       return books.length;
     } finally {
       setBusy('');
@@ -488,7 +488,7 @@ function LocalFolderSettings() {
     setStats(null);
     localSource.invalidate();
     localSource.load(true).catch(() => undefined);
-    window.dispatchEvent(new Event('yohaku:sources'));
+    window.dispatchEvent(new Event('yecomic:sources'));
     toast('已取消文件夹');
   };
 

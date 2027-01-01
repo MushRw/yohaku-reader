@@ -1,4 +1,7 @@
-// Must stay first: installs the desktop HTTP bridge before any request runs.
+// Must stay first: copies legacy `yohaku.*` storage keys before the modules
+// that read them at load time (prefs, theme) initialise. No network here.
+import './lib/legacyStorage';
+// Must stay before any request runs: installs the desktop HTTP bridge.
 import './lib/native-bridge';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';

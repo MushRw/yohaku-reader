@@ -120,7 +120,7 @@ await send('Emulation.setDeviceMetricsOverride', {
    asks for /setting, which this offline harness cannot answer. */
 await send('Page.addScriptToEvaluateOnNewDocument', {
   source: `try {
-    localStorage.setItem('yohaku.prefs', JSON.stringify({
+    localStorage.setItem('yecomic.prefs', JSON.stringify({
       searchById: true, readAhead: 4, readerZoom: 1, autoNext: false, downloadParallel: 2,
     }));
   } catch {}`,

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type UIEvent } from 'react';
 import { navigate, routeToHash, useRoute, lastDirection, type Route } from './lib/router';
-import type { SourceCaps } from '@yohaku/source';
+import type { SourceCaps } from '@yecomic/source';
 import { hasDiscover } from './lib/source';
 import { HomePage } from './pages/home';
 import { SearchPage } from './pages/search';
@@ -289,7 +289,7 @@ function NoSourcePage() {
   return (
     <>
       <div className="topbar">
-        <div className="topbar__title">Yohaku</div>
+        <div className="topbar__title">YeComic</div>
       </div>
       <StateView
         icon="library"
@@ -392,7 +392,7 @@ function BottomNav({
         <span className="brand__mark">
           <Icon name="bolt" size={16} />
         </span>
-        <span className="brand__name">Yohaku</span>
+        <span className="brand__name">YeComic</span>
       </div>
       {tabs.map((tab) => (
         <button

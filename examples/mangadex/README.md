@@ -16,7 +16,7 @@ node scripts/pack-source.mjs examples/mangadex out/mangadex.ysrc
 和 `*.mangadex.network` / `uploads.mangadex.org`。
 
 MangaDex 会对浏览器的 API/封面请求做 Cloudflare 人机校验，所以脚本请求带了自己的
-`User-Agent`（`Yohaku/1.0`）：
+`User-Agent`（`YeComic/1.0`）：
 
 - 桌面/安卓：原生网络桥把它原样发出，直连即可。
 - 纯浏览器：`fetch` 不允许改 `User-Agent`，直连失败后自动改走托管版 Worker 的只读中继

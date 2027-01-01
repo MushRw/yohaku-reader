@@ -23,11 +23,11 @@ import {
   listSources,
   type Source,
   type SourceCaps,
-} from '@yohaku/source';
+} from '@yecomic/source';
 import { useCallback, useEffect, useState } from 'react';
 
 /** Selected source id. */
-const ACTIVE_KEY = 'yohaku.activeSource';
+const ACTIVE_KEY = 'yecomic.activeSource';
 /**
  * Sources the user switched off, by id.
  *
@@ -35,7 +35,7 @@ const ACTIVE_KEY = 'yohaku.activeSource';
  * later — or the built-in one on an existing install — starts out enabled
  * without a migration step.
  */
-const DISABLED_KEY = 'yohaku.disabledSources';
+const DISABLED_KEY = 'yecomic.disabledSources';
 
 /** Id of the null source. Never registered, never stored. */
 export const NO_SOURCE_ID = 'none';
@@ -159,7 +159,7 @@ export function knownSources(): Source[] {
 export function setActiveSource(id: string): void {
   if (!getSource(id)) return;
   writeString(ACTIVE_KEY, id);
-  window.dispatchEvent(new Event('yohaku:active'));
+  window.dispatchEvent(new Event('yecomic:active'));
 }
 
 /**
@@ -191,8 +191,8 @@ export function activateImportedSource(id: string): void {
 export function setSourceEnabled(id: string, enabled: boolean): void {
   const others = readIds(DISABLED_KEY).filter((value) => value !== id);
   writeIds(DISABLED_KEY, enabled ? others : [...others, id]);
-  window.dispatchEvent(new Event('yohaku:sources'));
-  window.dispatchEvent(new Event('yohaku:active'));
+  window.dispatchEvent(new Event('yecomic:sources'));
+  window.dispatchEvent(new Event('yecomic:active'));
 }
 
 /**
@@ -205,11 +205,11 @@ export function useActiveSource(): Source {
   const [current, setCurrent] = useState(activeSource);
   useEffect(() => {
     const sync = () => setCurrent(activeSource());
-    window.addEventListener('yohaku:active', sync);
-    window.addEventListener('yohaku:sources', sync);
+    window.addEventListener('yecomic:active', sync);
+    window.addEventListener('yecomic:sources', sync);
     return () => {
-      window.removeEventListener('yohaku:active', sync);
-      window.removeEventListener('yohaku:sources', sync);
+      window.removeEventListener('yecomic:active', sync);
+      window.removeEventListener('yecomic:sources', sync);
     };
   }, []);
   return current;
@@ -220,11 +220,11 @@ export function useSourcesVersion(): number {
   const [version, setVersion] = useState(0);
   const bump = useCallback(() => setVersion((value) => value + 1), []);
   useEffect(() => {
-    window.addEventListener('yohaku:sources', bump);
-    window.addEventListener('yohaku:active', bump);
+    window.addEventListener('yecomic:sources', bump);
+    window.addEventListener('yecomic:active', bump);
     return () => {
-      window.removeEventListener('yohaku:sources', bump);
-      window.removeEventListener('yohaku:active', bump);
+      window.removeEventListener('yecomic:sources', bump);
+      window.removeEventListener('yecomic:active', bump);
     };
   }, [bump]);
   return version;

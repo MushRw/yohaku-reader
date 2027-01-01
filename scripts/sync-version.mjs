@@ -18,9 +18,9 @@
  * - `versionName` may repeat across releases, but `versionCode` must not go
  *   backwards or Android refuses the install. `--code` therefore keeps the
  *   existing value when today's date is somehow older than it.
- * - The root `package.json` and `@yohaku/source` keep their own private versions: they
+ * - The root `package.json` and `@yecomic/source` keep their own private versions: they
  *   are not installed on any device, and changing them would only churn the
- *   lockfile. `@yohaku/app`'s entries in `package-lock.json` are updated because
+ *   lockfile. `@yecomic/app`'s entries in `package-lock.json` are updated because
  *   `npm ci` compares them.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';

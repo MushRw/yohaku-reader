@@ -1,6 +1,6 @@
 {
-  "appId": "com.yohaku.reader",
-  "appName": "Yohaku",
+  "appId": "com.yecomic.reader",
+  "appName": "YeComic",
   "webDir": "dist",
   "ios": {
     "contentInset": "never",

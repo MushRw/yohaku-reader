@@ -28,7 +28,7 @@ jobs:
         run: npm ci
 
       - name: Build source package
-        run: npm run build -w @yohaku/source
+        run: npm run build -w @yecomic/source
 
       - name: Unit tests
         run: npm test

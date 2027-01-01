@@ -197,7 +197,7 @@ function makeZip(files, { method = 0 } = {}) {
 const CODE = `
 ({
   async latest(req) {
-    const res = await yohaku.http('https://api.example.com/feed?page=' + req.index);
+    const res = await yecomic.http('https://api.example.com/feed?page=' + req.index);
     return JSON.parse(res.body);
   },
   async album(id) {
@@ -341,7 +341,7 @@ const blockedRequest = new ScriptSource({
   code: `
   ({
     async latest() {
-      return JSON.parse((await yohaku.http('https://evil.test/feed')).body);
+      return JSON.parse((await yecomic.http('https://evil.test/feed')).body);
     },
   })
   `,
@@ -361,11 +361,11 @@ try {
 const cryptoBox = await ScriptSandbox.open(
   `({
     async run() {
-      const encoded = yohaku.crypto.base64Encode('A\u00ffB');
+      const encoded = yecomic.crypto.base64Encode('A\u00ffB');
       return {
-        md5: yohaku.crypto.md5('demo'),
+        md5: yecomic.crypto.md5('demo'),
         b64: encoded,
-        back: yohaku.crypto.base64Decode(encoded),
+        back: yecomic.crypto.base64Decode(encoded),
       };
     },
   })`,
@@ -395,7 +395,7 @@ try {
 check('the runtime is marked unusable', spinner.unusable, true);
 
 const sleeper = await ScriptSandbox.open(
-  `({ async rest() { await yohaku.sleep(10000); return 1; } })`,
+  `({ async rest() { await yecomic.sleep(10000); return 1; } })`,
   { host, callTimeoutMs: 300 },
 );
 const sleepStart = Date.now();
@@ -417,7 +417,7 @@ const recoverable = new ScriptSource({
   code: `
   ({
     async latest(req) {
-      const res = await yohaku.http('https://api.example.com/flag?page=' + req.index);
+      const res = await yecomic.http('https://api.example.com/flag?page=' + req.index);
       if (JSON.parse(res.body).spin) { for (;;) {} }
       return { items: [], next: undefined };
     },
@@ -449,9 +449,9 @@ const queued = new ScriptSource({
   code: `
   ({
     async latest(req) {
-      yohaku.log('start ' + req.index);
-      await yohaku.sleep(10);
-      yohaku.log('end ' + req.index);
+      yecomic.log('start ' + req.index);
+      await yecomic.sleep(10);
+      yecomic.log('end ' + req.index);
       return { items: [] };
     },
   })

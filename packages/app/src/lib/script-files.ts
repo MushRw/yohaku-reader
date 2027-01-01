@@ -11,7 +11,7 @@
  * stores bytes and hands them back.
  */
 
-import { ManifestError, compareVersions, readSourcePackage, type SourcePackage } from '@yohaku/source';
+import { ManifestError, compareVersions, readSourcePackage, type SourcePackage } from '@yecomic/source';
 
 const DB_NAME = 'yohaku-sources';
 const DB_VERSION = 1;
@@ -150,7 +150,7 @@ export async function installBytes(
     const order = compareVersions(options.appVersion, manifest.minApp);
     if (order === null || order < 0) {
       throw new ManifestError(
-        `这个图源需要 Yohaku ${manifest.minApp} 或更高版本（当前 ${options.appVersion}）`,
+        `这个图源需要 YeComic ${manifest.minApp} 或更高版本（当前 ${options.appVersion}）`,
       );
     }
   }

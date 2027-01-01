@@ -302,7 +302,7 @@ await waitFor("!!document.querySelector('.app')", 20000);
 await evalJs(`location.hash = '#/settings'`);
 await waitFor("document.body.textContent.includes('图源')", 15000);
 const picked = await pickFile(PACKAGE);
-await waitFor("localStorage.getItem('yohaku.activeSource') === 'sidetest'", 15000);
+await waitFor("localStorage.getItem('yecomic.activeSource') === 'sidetest'", 15000);
 await sleep(400);
 await evalJs(`location.hash = '#/'`);
 /* 上一轮留下的 `lastTab` 可能是「最新」（导入前本地源没有推荐），要把
