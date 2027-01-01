@@ -4,10 +4,11 @@ name: Publish public release
 # does not require access to this private repo. Every successful build
 # refreshes the assets of the `builds` release on the public mirror.
 #
-# Only the three client packages are copied. `yohaku-site.ysrc` stays private
-# on purpose: it carries the real site hosts and the salt, and the mirror's
-# leak gate rejects it. The allowlist here is the second line of defence if
-# someone ever drops it into the private release.
+# Every client package for every platform is copied (the local `builds` folder
+# only keeps Windows and Android, the public release is the full set).
+# `yohaku-site.ysrc` stays private on purpose: it carries the real site hosts
+# and the salt, and the mirror's leak gate rejects it. The allowlist here is
+# the second line of defence if someone ever drops it into the private release.
 #
 # Needs the `PUBLIC_RELEASE_TOKEN` secret (a fine-grained PAT on
 # MushRw/yohaku-reader with Contents: read and write). Without it the job
@@ -48,7 +49,7 @@ jobs:
           # Patterns are literal names on purpose: an allowlist is the one thing
           # that must not be inferred from whatever happens to sit in the release.
           assets=$(gh api repos/MushRw/yohaku/releases/tags/builds --jq '.assets[].name' \
-            | grep -Ex 'Yohaku\.exe|Yohaku-windows-setup\.exe|Yohaku-android\.apk' || true)
+            | grep -Ex 'Yohaku\.exe|Yohaku-windows-setup\.exe|Yohaku-android\.apk|Yohaku-linux\.AppImage|Yohaku-linux\.deb|Yohaku-linux-x86_64\.tar\.gz' || true)
           if [ -z "$assets" ]; then
             echo "no publishable assets in the builds release" >&2
             exit 1

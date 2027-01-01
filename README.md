@@ -70,9 +70,10 @@ Worker 在 `/api/*` 提供邮箱密码账号和按用户隔离的 `.ysrc` 存储
 历史偏离、release 资产白名单）。本地可跑 `npm run check:public`。
 
 `builds` release 由 `public-release.yml` 在构建成功后从私有 `builds` release 复制，只认
-`Yohaku.exe`、`Yohaku-windows-setup.exe`、`Yohaku-android.apk` 三个名字；`yohaku-site.ysrc`
-永不上传。该工作流需要 `PUBLIC_RELEASE_TOKEN`（细粒度 PAT，对 `MushRw/yohaku-reader` 的
-Contents 读写）；没有这个 secret 时工作流只跳过不报错，可在 Actions 里手动触发补齐。
+`Yohaku.exe`、`Yohaku-windows-setup.exe`、`Yohaku-android.apk`、`Yohaku-linux.AppImage`、
+`Yohaku-linux.deb`、`Yohaku-linux-x86_64.tar.gz` 六个名字；`yohaku-site.ysrc` 永不上传。
+该工作流需要 `PUBLIC_RELEASE_TOKEN`（细粒度 PAT，对 `MushRw/yohaku-reader` 的 Contents 读写）；
+没有这个 secret 时工作流只跳过不报错，可在 Actions 里手动触发补齐。
 
 ## 脚本源的沙箱
 

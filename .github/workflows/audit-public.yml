@@ -98,7 +98,7 @@ jobs:
           while IFS= read -r name; do
             [ -n "$name" ] || continue
             case "$name" in
-              Yohaku.exe|Yohaku-windows-setup.exe|Yohaku-android.apk) ;;
+              Yohaku.exe|Yohaku-windows-setup.exe|Yohaku-android.apk|Yohaku-linux.AppImage|Yohaku-linux.deb|Yohaku-linux-x86_64.tar.gz) ;;
               *) echo "public release ships an unexpected asset: $name" >&2; exit 1 ;;
             esac
           done <<< "$(gh api repos/MushRw/yohaku-reader/releases --paginate --jq '.[].assets[].name')"
