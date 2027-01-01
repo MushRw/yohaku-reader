@@ -1,0 +1,70 @@
+name: Publish public release
+
+# The public mirror is a code mirror, but people still need a download that
+# does not require access to this private repo. Every successful build
+# refreshes the assets of the `builds` release on the public mirror.
+#
+# Only the three client packages are copied. `yohaku-site.ysrc` stays private
+# on purpose: it carries the real site hosts and the salt, and the mirror's
+# leak gate rejects it. The allowlist here is the second line of defence if
+# someone ever drops it into the private release.
+#
+# Needs the `PUBLIC_RELEASE_TOKEN` secret (a fine-grained PAT on
+# MushRw/yohaku-reader with Contents: read and write). Without it the job
+# skips instead of failing every build; `workflow_dispatch` re-runs it by hand.
+on:
+  workflow_run:
+    workflows: ['android', 'Build Linux', 'Build Windows (Tauri)']
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      github.repository == 'MushRw/yohaku' &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    env:
+      PUBLIC_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
+    steps:
+      - name: Skip without a public release token
+        if: env.PUBLIC_TOKEN == ''
+        run: echo "::notice::PUBLIC_RELEASE_TOKEN is not set; skipping the public release."
+
+      - name: Copy the client packages to the public release
+        if: env.PUBLIC_TOKEN != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          # Patterns are literal names on purpose: an allowlist is the one thing
+          # that must not be inferred from whatever happens to sit in the release.
+          assets=$(gh api repos/MushRw/yohaku/releases/tags/builds --jq '.assets[].name' \
+            | grep -Ex 'Yohaku\.exe|Yohaku-windows-setup\.exe|Yohaku-android\.apk' || true)
+          if [ -z "$assets" ]; then
+            echo "no publishable assets in the builds release" >&2
+            exit 1
+          fi
+          while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            gh release download builds -R MushRw/yohaku -p "$name" -D dist --clobber
+          done <<< "$assets"
+          ls -l dist
+
+          export GH_TOKEN="$PUBLIC_TOKEN"
+          # Not a pre-release: `releases/latest/download/<name>` should resolve
+          # for the public, unlike the rolling pre-release on the private side.
+          gh release view builds -R MushRw/yohaku-reader >/dev/null 2>&1 || \
+            gh release create builds -R MushRw/yohaku-reader \
+              --title "Latest builds" \
+              --notes "Newest package per platform, overwritten on every build. Source: https://github.com/MushRw/yohaku-reader" \
+              --target main
+          gh release upload builds -R MushRw/yohaku-reader dist/* --clobber

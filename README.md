@@ -62,11 +62,17 @@ Worker 在 `/api/*` 提供邮箱密码账号和按用户隔离的 `.ysrc` 存储
 
 ## 公开镜像
 
-`MushRw/yohaku-reader` 是纯代码镜像。私有库每次 push `main`，`sync-public.yml` 先跑
-`scripts/checks/public-leak-check.mjs` 再推：拒绝私有路径（`.ysrc`、生成物、构建产物、工作区笔记等）、
-意外的二进制与归档魔数、超大文件，并扫描目标树、全部历史 blob 和提交信息里是否出现常见凭据形状。
-站点主机与盐已在独立仓库 `yohaku-jm`，本仓库没有档案可比对。`audit-public.yml` 另行复查公开库
-实际内容（额外分支/标签、历史偏离）。本地可跑 `npm run check:public`。
+`MushRw/yohaku-reader` 是纯代码镜像，外加一个只放客户端安装包的 `builds` 下载 release。
+私有库每次 push `main`，`sync-public.yml` 先跑 `scripts/checks/public-leak-check.mjs` 再推：
+拒绝私有路径（`.ysrc`、生成物、构建产物、工作区笔记等）、意外的二进制与归档魔数、超大文件，
+并扫描目标树、全部历史 blob 和提交信息里是否出现常见凭据形状。站点主机与盐已在独立仓库
+`yohaku-jm`，本仓库没有档案可比对。`audit-public.yml` 另行复查公开库实际内容（额外分支/标签、
+历史偏离、release 资产白名单）。本地可跑 `npm run check:public`。
+
+`builds` release 由 `public-release.yml` 在构建成功后从私有 `builds` release 复制，只认
+`Yohaku.exe`、`Yohaku-windows-setup.exe`、`Yohaku-android.apk` 三个名字；`yohaku-site.ysrc`
+永不上传。该工作流需要 `PUBLIC_RELEASE_TOKEN`（细粒度 PAT，对 `MushRw/yohaku-reader` 的
+Contents 读写）；没有这个 secret 时工作流只跳过不报错，可在 Actions 里手动触发补齐。
 
 ## 脚本源的沙箱
 

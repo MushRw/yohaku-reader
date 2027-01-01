@@ -6,7 +6,9 @@ name: Audit the public mirror
 # public branch. This job checks what is actually on the public repo instead:
 # scans its entire reachable history (tree, blobs, commit messages) with the
 # same gate, requires it to stay an ancestor of this repo's main, and refuses
-# extra branches, tags or releases. Failure notifications are the alarm.
+# extra branches or tags, and any public release other than the `builds`
+# download release carrying only the allow-listed client packages. Failure
+# notifications are the alarm.
 on:
   schedule:
     - cron: '23 3 * * *'
@@ -39,12 +41,22 @@ jobs:
           set -euo pipefail
           PUBLIC=https://github.com/MushRw/yohaku-reader.git
 
-          # A code-only mirror has exactly one ref. Extra branches or tags could
-          # carry content outside main, and a release tag would mean a release.
+          # The mirror has exactly one branch (main). The only permitted tag is
+          # `builds`, which exists solely to give the download release a
+          # target; its commit must already be in main. Anything else could
+          # carry content outside the audited branch.
           refs=$(git ls-remote --heads --tags "$PUBLIC")
-          if [ "$(printf '%s\n' "$refs" | wc -l)" -ne 1 ] || ! printf '%s\n' "$refs" | grep -q $'\trefs/heads/main$'; then
+          heads=$(printf '%s\n' "$refs" | grep $'\trefs/heads/' || true)
+          tags=$(printf '%s\n' "$refs" | grep $'\trefs/tags/' || true)
+          if [ "$(printf '%s\n' "$heads" | grep -c .)" -ne 1 ] || ! printf '%s\n' "$heads" | grep -q $'\trefs/heads/main$'; then
             echo "public repo must have only refs/heads/main; found:" >&2
             printf '%s\n' "$refs" >&2
+            exit 1
+          fi
+          other_tags=$(printf '%s\n' "$tags" | grep -v $'\trefs/tags/builds$' | grep -v $'\trefs/tags/builds\^{}$' || true)
+          if [ -n "$other_tags" ]; then
+            echo "public repo has tags other than the builds release tag:" >&2
+            printf '%s\n' "$other_tags" >&2
             exit 1
           fi
 
@@ -61,4 +73,33 @@ jobs:
             echo "public main is not an ancestor of private main (rewritten or foreign commits)" >&2
             exit 1
           fi
+          if [ -n "$tags" ]; then
+            git fetch --no-tags "$PUBLIC" refs/tags/builds:refs/remotes/public/builds-tag
+            tag_commit=$(git rev-parse 'refs/remotes/public/builds-tag^{commit}')
+            if ! git merge-base --is-ancestor "$tag_commit" refs/remotes/public/main; then
+              echo "the builds release tag points outside public main" >&2
+              exit 1
+            fi
+          fi
           echo "public main is in sync: $(git rev-parse --short refs/remotes/public/main)"
+
+      - name: Check the public release only ships client packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          while IFS= read -r tag; do
+            [ -n "$tag" ] || continue
+            if [ "$tag" != builds ]; then
+              echo "unexpected public release: $tag" >&2
+              exit 1
+            fi
+          done <<< "$(gh api repos/MushRw/yohaku-reader/releases --paginate --jq '.[].tag_name')"
+          while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            case "$name" in
+              Yohaku.exe|Yohaku-windows-setup.exe|Yohaku-android.apk) ;;
+              *) echo "public release ships an unexpected asset: $name" >&2; exit 1 ;;
+            esac
+          done <<< "$(gh api repos/MushRw/yohaku-reader/releases --paginate --jq '.[].assets[].name')"
+          echo "public release assets are limited to the client packages"

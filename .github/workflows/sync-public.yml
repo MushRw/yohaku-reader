@@ -1,8 +1,10 @@
 name: Mirror code to the public repo
 
 # Every push to main is pushed verbatim to MushRw/yohaku-reader. The mirror is
-# code only: its Actions stay off and its releases stay empty, while the
-# `.ysrc`, the real site profile and all release build outputs live here only.
+# code only: its Actions stay off, and the `.ysrc` and the real site profile
+# live here only. The one thing the mirror does carry besides code is the
+# `builds` release with the client packages, filled by `public-release.yml`
+# from an explicit allowlist; anything else in a public release is a leak.
 #
 # Auth is a write-enabled deploy key on the public repo; its private half is
 # the PUBLIC_SYNC_KEY secret here (rotating it means replacing both).

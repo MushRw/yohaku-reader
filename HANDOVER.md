@@ -290,6 +290,7 @@ node scripts/checks/run.mjs --files=follows,download
 | `ios.yml` | push main（路径过滤）/ 手动 | 仅未签名的 iOS 模拟器构建（验证工程，不发布资产） |
 | `sync-public.yml` | push main / 手动 | 公开镜像 `MushRw/yohaku-reader`（推前跑泄漏闸门） |
 | `audit-public.yml` | 每日 / 镜像完成后 / 手动 | 复查公开镜像全历史与 main 同步状态 |
+| `public-release.yml` | 构建完成后 / 手动 | 把客户端安装包白名单同步到公开库 `builds` release |
 | `test.yml` | push main / 手动 | 构建 + `npm test`（含旧 `.ysrc` 兼容回归） |
 
 - 全部发布到同一个 prerelease `builds`，每次 `--clobber` 覆盖，不累积。
